@@ -19,7 +19,11 @@
 
 **GST note.** A business without GST registration should not show or collect GST on its invoices, so the invoice has no GST line. When a GSTIN is issued: enter it in the invoice settings, set up tax rates in WooCommerce, and title the document "Tax Invoice". Confirm the details with a CA.
 
-**Email and DNS (public DNS, 10 Dec 2026).** phloop.com is registered at Namecheap and its DNS is at Namecheap (`dns1/dns2.registrar-servers.com`). Mail for @phloop.com already goes to **Namecheap Private Email** (MX `mx1/mx2.privateemail.com`, SPF `include:spf.privateemail.com`, DMARC `p=none`); no DKIM record was found at the `default` selector. The website points at Shopify (`www` CNAME `shops.myshopify.com`, apex A `23.227.38.65`).
-- At launch, change only the website records (apex A and `www`) to Hostinger. Do not change the nameservers or the MX/SPF records, or @phloop.com mail stops arriving.
-- Site email: FluentSMTP through the existing Private Email mailbox (`mail.privateemail.com`, port 465 SSL), if that mailbox is active. Turn on DKIM for it in Namecheap. Do not set up Hostinger email for phloop.com as well: two providers cannot both receive the domain's mail.
+**Email and DNS (public DNS and the owner's Namecheap account, 10 Dec 2026).** phloop.com is registered at Namecheap and its DNS is at Namecheap (`dns1/dns2.registrar-servers.com`). The MX/SPF records point at Namecheap Private Email (`mx1/mx2.privateemail.com`, `include:spf.privateemail.com`), DMARC `p=none`, but **there is no Private Email mailbox** on the account, so mail sent to any @phloop.com address has nowhere to go. The site itself shows only phloopsupport@gmail.com (checked on every page). The website points at Shopify (`www` CNAME `shops.myshopify.com`, apex A `23.227.38.65`).
+
+Plan (owner to confirm):
+- Use the free email included with the Hostinger plan. Create `orders@phloop.com` (order and invoice emails) and, if wanted, `support@phloop.com`, which can forward to phloopsupport@gmail.com.
+- FluentSMTP sends through that mailbox with Hostinger's SMTP settings (port 465 SSL), and the reply-to is phloopsupport@gmail.com.
+- At launch, in Namecheap Advanced DNS: point the apex A and `www` records at Hostinger, replace the Private Email MX and SPF records with the ones hPanel shows, and add hPanel's DKIM record. Keep DMARC. Nothing is lost, because no Private Email mailbox exists. Keep the Namecheap nameservers.
+- Hostinger's limit: its support page lists 300 emails a day per mailbox on the free tiers; check the exact figure in hPanel.
 - Before switching DNS, check how Search Console verifies phloop.com, so the verification survives the change.
