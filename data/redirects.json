@@ -1,0 +1,12 @@
+[
+ {"path": "/products/phloop-bph-bracelet-phone-holder-for-men-and-women-never-drop-your-phone", "target": "/products/phloop-bracelet-phone-holder"},
+ {"path": "/products", "target": "/collections/all"},
+ {"path": "/collections/frontpage", "target": "/"},
+ {"path": "/llms.txt", "target": "/pages/llms"},
+ {"path": "/llms-full.txt", "target": "/pages/llms-full"},
+ {"path": "/products/phloop-elite-stainless-steel-bracelet-phone-holder", "target": "/products/phloop-bracelet-phone-holder?variant=45214919950451"},
+ {"path": "/products/phloop-active-silicone-bracelet-phone-holder", "target": "/products/phloop-bracelet-phone-holder"},
+ {"path": "/blogs/drops/popsocket-vs-phloop-phone-drops", "target": "/blogs/drops/bracelet-phone-holder-vs-popsocket-vs-lanyard"},
+ {"path": "/blogs/drops/what-is-a-phone-tether-bracelet", "target": "/blogs/drops/what-is-a-bracelet-phone-holder"},
+ {"path": "/collections/shop", "target": "/collections/all"}
+]
