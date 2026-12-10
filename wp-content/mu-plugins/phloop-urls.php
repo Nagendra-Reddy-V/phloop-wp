@@ -128,3 +128,180 @@ add_action( 'init', function () {
 
 /** Shopify never guessed: an unknown URL is a 404 (or one of the redirects above). */
 add_filter( 'do_redirect_guess_404_permalink', '__return_false' );
+
+/* ------------------------------------------------------------------------
+ * SEO QA (Priya): Shopify URL variants and WordPress-only URL kinds.
+ * Every URL that Shopify answered keeps answering (redirected to the one
+ * canonical URL), and nothing WordPress adds becomes a second indexable copy.
+ * --------------------------------------------------------------------- */
+
+/** A 301 to a local path, keeping the query string unless told otherwise. */
+function phloop_301( $path, $keep_query = true ) {
+	$query = $keep_query ? (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY ) : '';
+	wp_redirect( home_url( $path ) . ( '' !== $query ? "?$query" : '' ), 301 );
+	exit;
+}
+
+/**
+ * Before WordPress parses the request:
+ *  - /collections/{c}/products/{handle}: Shopify serves the product there with a canonical
+ *    to /products/{handle}; one URL is better than two, so 301 (keeps ?variant=).
+ *  - Uppercase paths: Shopify handles are lowercase and its routing ignores case;
+ *    WordPress would 404 some and serve others as duplicates, so 301 to lowercase.
+ *  - /account/login, /register, ...: Shopify customer URLs, to the WooCommerce account pages.
+ *  - /cdn/shop/...: Shopify's on-domain CDN. Google Images and old links know these URLs;
+ *    after the domain moves they would 404, so send them to the same file here.
+ */
+add_action( 'parse_request', function () {
+	if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return;
+	}
+	$path = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
+	if ( '' === $path || str_starts_with( $path, '/wp-' ) ) {
+		return;
+	}
+	if ( preg_match( '#^/collections/[^/]+/products/([^/]+?)/?$#i', $path, $m ) ) {
+		phloop_301( '/products/' . strtolower( $m[1] ) );
+	}
+	if ( preg_match( '/[A-Z]/', rawurldecode( $path ) ) && ! preg_match( '#\.(?:jpe?g|png|gif|webp|svg|css|js|woff2?|pdf|xml|txt|md)$#i', $path ) ) {
+		phloop_301( strtolower( rawurldecode( $path ) ) );
+	}
+	$account = array( 'login' => '', 'register' => '', 'recover' => 'lost-password', 'addresses' => 'edit-address', 'logout' => 'customer-logout' );
+	if ( preg_match( '#^/account/(login|register|recover|addresses|logout)/?$#', $path, $m ) ) {
+		phloop_301( '/account' . ( $account[ $m[1] ] ? '/' . $account[ $m[1] ] : '' ), false );
+	}
+	if ( preg_match( '#^/cdn/shop/#', $path ) ) {
+		$to = phloop_shopify_cdn_target( $path );
+		if ( $to ) {
+			wp_redirect( $to, 301 );
+			exit;
+		}
+	}
+}, 1 );
+
+/**
+ * The local URL for a Shopify CDN path (/cdn/shop/t/{n}/assets/{file} or
+ * /cdn/shop/{files|products|articles|collections}/{file}), or '' when there is none.
+ * Theme assets live in the theme's assets/; uploaded files are attachments with
+ * the same file name (the importer re-encoded some .png as .jpg).
+ */
+function phloop_shopify_cdn_target( $path ) {
+	if ( preg_match( '#/cdn/shop/t/\d+/assets/([^/?]+?)(?:_(?:\d+x\d*|x\d+))?(\.[a-z0-9]+)$#i', $path, $m ) ) {
+		$file = sanitize_file_name( $m[1] . $m[2] );
+		return file_exists( get_theme_file_path( "assets/$file" ) ) ? get_theme_file_uri( "assets/$file" ) : '';
+	}
+	if ( preg_match( '#/cdn/shop/(?:files|products|articles|collections)/(?:[^?]*/)?([^/?]+?)(?:_(?:\d+x\d*|x\d+))?\.[a-z0-9]+$#i', $path, $m ) ) {
+		global $wpdb;
+		$stem = $wpdb->esc_like( $m[1] );
+		$id   = (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND ( meta_value LIKE %s OR meta_value = %s ) LIMIT 1",
+			'%/' . $stem . '.%',
+			$m[1]
+		) );
+		return $id ? (string) wp_get_attachment_url( $id ) : '';
+	}
+	return '';
+}
+
+/**
+ * After the query is known: WordPress URL kinds that never existed on Shopify.
+ * Runs before redirect_canonical (10), which would otherwise send ?author=1 to
+ * /blogs/drops/author/admin first (and reveal the user name).
+ */
+add_action( 'template_redirect', function () {
+	$path = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
+
+	// Feeds: the blog keeps Shopify's Atom feed (phloop-seo.php); WordPress's RSS feeds point at it.
+	if ( is_feed() ) {
+		if ( is_singular() ) {
+			phloop_301( wp_make_link_relative( untrailingslashit( get_permalink( get_queried_object_id() ) ) ), false );
+		}
+		if ( is_tag() ) {
+			phloop_301( '/blogs/drops/tagged/' . get_queried_object()->slug . '.atom', false );
+		}
+		phloop_301( '/blogs/drops.atom', false );
+	}
+	// oEmbed iframes of posts and pages (/embed): the page itself.
+	if ( is_embed() ) {
+		phloop_301( is_singular() ? wp_make_link_relative( untrailingslashit( get_permalink( get_queried_object_id() ) ) ) : '/', false );
+	}
+	// WordPress's /page/N pagination: Shopify's ?page=N (blog, tag pages); the home page has no pages.
+	if ( preg_match( '#^(.*?)/page/(\d+)/?$#', $path, $m ) && ! is_404() ) {
+		if ( is_home() || is_tag() ) {
+			$n = (int) $m[2];
+			phloop_301( ( '' === $m[1] ? '/blogs/drops' : $m[1] ) . ( $n > 1 ? "?page=$n" : '' ), false );
+		}
+		if ( is_front_page() ) {
+			phloop_301( '/', false );
+		}
+	}
+	// Categories, authors, date archives, attachment pages: no Shopify equivalent.
+	if ( is_category() || is_author() || is_date() ) {
+		phloop_301( '/blogs/drops', false );
+	}
+	if ( is_attachment() ) {
+		$parent = (int) get_post_field( 'post_parent', get_queried_object_id() );
+		phloop_301( $parent ? wp_make_link_relative( untrailingslashit( get_permalink( $parent ) ) ) : '/blogs/drops', false );
+	}
+}, 2 );
+
+/**
+ * Shopify's /search?q= (robots.txt disallows it; the theme prints noindex for
+ * search). WordPress's search answers it; an empty q shows an empty result page
+ * rather than falling through to the home page.
+ */
+add_filter( 'query_vars', fn( $v ) => array_merge( $v, array( 'phloop_search' ) ) );
+add_filter( 'request', function ( $vars ) {
+	if ( '/search' === untrailingslashit( (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH ) ) ) {
+		$vars = array(
+			's'             => sanitize_text_field( wp_unslash( $_GET['q'] ?? '' ) ),
+			'phloop_search' => 1,
+		);
+	}
+	return $vars;
+}, 99 );
+add_action( 'pre_get_posts', function ( $q ) {
+	if ( $q->is_main_query() && $q->get( 'phloop_search' ) ) {
+		$q->is_search = true;
+		$q->is_home   = false;
+		if ( '' === trim( (string) $q->get( 's' ) ) ) {
+			$q->set( 'post__in', array( 0 ) );
+		}
+		$q->set( 'posts_per_page', 20 );
+	}
+} );
+
+/** /products/{handle}.json and .js, as Shopify serves them (not indexable). */
+add_action( 'wp_loaded', function () {
+	$path = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
+	if ( ! preg_match( '#^/products/([a-z0-9-]+)\.(json|js)$#', $path, $m ) || ! function_exists( 'phloop_products_json' ) ) {
+		return;
+	}
+	foreach ( phloop_products_json()['products'] ?? array() as $p ) {
+		if ( ( $p['handle'] ?? '' ) !== $m[1] ) {
+			continue;
+		}
+		if ( 'js' === $m[2] ) { // the .js form has money in paise, as Shopify's
+			foreach ( $p['variants'] as &$v ) {
+				$v['price']            = (int) round( (float) $v['price'] * 100 );
+				$v['compare_at_price'] = null === $v['compare_at_price'] ? null : (int) round( (float) $v['compare_at_price'] * 100 );
+			}
+			unset( $v );
+		}
+		header( 'X-Robots-Tag: noindex' );
+		wp_send_json( 'js' === $m[2] ? $p : array( 'product' => $p ) );
+	}
+}, 6 );
+
+/**
+ * Shopify ignored ?page=N on articles, pages and products (same page, canonical
+ * without it); WordPress reads it as part N of a multi-page post and 404s.
+ * The blog and tag pages keep it (functions.php turns it into their pagination).
+ */
+add_filter( 'request', function ( $vars ) {
+	$blog = ( isset( $vars['pagename'] ) && 'blogs/drops' === $vars['pagename'] ) || isset( $vars['tag'] );
+	if ( isset( $_GET['page'], $vars['page'] ) && ! $blog && ( isset( $vars['name'] ) || isset( $vars['pagename'] ) || isset( $vars['product'] ) ) ) {
+		unset( $vars['page'] );
+	}
+	return $vars;
+}, 5 );

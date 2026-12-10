@@ -17,4 +17,4 @@ $phloop_woo = function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is
 	<a class="skip-link" href="#main-content">Skip to content</a>
 	<?php echo phloop_part( 'announcement.html' ); // phpcs:ignore -- snapshot markup ?>
 	<?php echo phloop_part( 'header.html' ); // phpcs:ignore ?>
-	<main id="main-content" role="main">
+	<main id="main-content" role="main" tabindex="-1">

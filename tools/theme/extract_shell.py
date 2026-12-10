@@ -20,8 +20,23 @@ ASSET = re.compile(
 )
 
 
+# The same URLs inside JSON (JSON-LD), where every "/" is written "\/".
+ASSET_JSON = re.compile(
+    r"(?:https?:)?\\/\\/www\.phloop\.com\\/cdn\\/shop\\/t\\/\d+\\/assets\\/"
+    r"([^?\"'\s)\\]+?)(?:_(?:\d+x\d*|x\d+))?(\.[a-z0-9]+)(?:\?v=\d+)?(?=[\"'\s)]|$)",
+    re.I,
+)
+
+
+def rewrite_json(text):
+    """Theme assets in JSON-LD: the theme's copy on the live origin, which
+    functions.php (phloop_here) points at whichever host is serving."""
+    return ASSET_JSON.sub(r"https:\/\/www.phloop.com\/wp-content\/themes\/phloop\/assets\/\1\2", text)
+
+
 def rewrite(html):
     html = ASSET.sub(r"{{assets}}/\1\2", html)
+    html = ASSET_JSON.sub(r"{{assets}}\/\1\2", html)
     html = html.replace('href="https://www.phloop.com/', 'href="/')
     # Shopify's sign-in page is /account/login; WooCommerce signs in at /account.
     html = html.replace('href="/account/login"', 'href="/account"')
@@ -60,7 +75,7 @@ def main():
         (OUT / "blog-top.html").write_text(rewrite(top) + "\n")
         print("blog-top", len(top))
     ld = s.head.find("script", type="application/ld+json")
-    (OUT / "home-ld.json").write_text(ld.text.strip() + "\n")
+    (OUT / "home-ld.json").write_text(rewrite_json(ld.text.strip()) + "\n")
     print("home-ld.json", len(ld.text))
 
 

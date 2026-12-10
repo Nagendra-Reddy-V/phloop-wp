@@ -41,7 +41,12 @@ def facts(html):
                 if ty:
                     types.add(ty if isinstance(ty, str) else ",".join(ty))
                 stack += [v for v in d.values() if isinstance(v, (dict, list))]
-    main = s.find("main", id="main-content")
+    # <main> cut at the server's own </main>, as a browser closes it (and as
+    # tools/export/snapshots.py stores it): lxml would carry an unclosed tag inside
+    # <main> past </main> and count the footer as page text.
+    m = re.search(r'<main\b[^>]*\bid="main-content"[^>]*>', html)
+    end = html.find("</main>", m.end()) if m else -1
+    main = BeautifulSoup(html[m.start():end + 7], "lxml").find("main", id="main-content") if end > 0 else s.find("main", id="main-content")
     h1 = s.find("h1")
     return {
         "title": s.title.get_text(strip=True) if s.title else "",

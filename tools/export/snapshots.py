@@ -27,7 +27,13 @@ def main():
             out[path] = {"raw": raw}  # layout-none pages such as /pages/llms
             continue
         s = BeautifulSoup(raw, "lxml")
-        main_el = s.find("main", id="main-content")
+        # Parse <main> on its own, cut at the server's own </main>: when the page has an
+        # unclosed tag inside it, lxml carries <main> past </main> and swallows the footer,
+        # cart drawer and scripts (live article delivery-mobile-girne-se-kaise-bachaye).
+        # A browser closes <main> there, so this matches what visitors see.
+        m = re.search(r'<main\b[^>]*\bid="main-content"[^>]*>', raw)
+        end = raw.find("</main>", m.end()) if m else -1
+        main_el = BeautifulSoup(raw[m.start():end + 7], "lxml").find("main", id="main-content") if end > 0 else None
         if not main_el:
             print("no <main>:", path)
             continue

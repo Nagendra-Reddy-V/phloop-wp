@@ -104,11 +104,13 @@ function phloop_snapshot() {
 	if ( function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() ) ) {
 		return null;
 	}
-	if ( is_page() && ! ( function_exists( 'is_shop' ) && is_shop() ) ) {
+	// Imported pages hold the live markup as their content (they carry the
+	// imported SEO meta); pages written later in wp-admin go through the loop.
+	if ( is_page() && ! ( function_exists( 'is_shop' ) && is_shop() ) && metadata_exists( 'post', get_the_ID(), '_phloop_seo_title' ) ) {
 		return get_post()->post_content;
 	}
 	$snap = phloop_meta( '_phloop_snapshot' );
-	return '' === $snap ? null : $snap;
+	return '' === $snap ? null : apply_filters( 'phloop_snapshot_html', $snap );
 }
 
 /* --------------------------------------------------------------- SEO */
@@ -120,6 +122,10 @@ function phloop_seo_title() {
 	}
 	if ( is_404() ) {
 		return '404 Not Found | PHLOOP';
+	}
+	if ( is_search() ) {
+		$q = trim( get_search_query( false ) );
+		return ( '' === $q ? 'Search' : 'Search: ' . $q ) . ' | PHLOOP';
 	}
 	return wp_strip_all_tags( single_post_title( '', false ) ?: single_term_title( '', false ) ?: get_bloginfo( 'name' ) ) . ' | PHLOOP';
 }
@@ -137,11 +143,27 @@ function phloop_seo_description() {
 }
 
 function phloop_canonical() {
-	$path = phloop_path();
 	if ( is_404() ) {
 		return '';
 	}
-	$url  = untrailingslashit( home_url() ) . ( '/' === $path ? '/' : $path );
+	// Built from the object, not the request, so /Pages/About or ?utm=... never
+	// becomes a second canonical URL (Shopify's canonicals are the lowercase handle).
+	$origin = untrailingslashit( home_url() );
+	$o      = get_queried_object();
+	if ( is_front_page() ) {
+		$url = "$origin/";
+	} elseif ( function_exists( 'is_shop' ) && is_shop() ) {
+		$url = "$origin/collections/all";
+	} elseif ( is_home() ) {
+		$url = "$origin/blogs/drops";
+	} elseif ( $o instanceof WP_Term ) {
+		$url = untrailingslashit( get_term_link( $o ) );
+	} elseif ( $o instanceof WP_Post ) {
+		$url = untrailingslashit( get_permalink( $o ) );
+	} else {
+		$path = strtolower( phloop_path() );
+		$url  = $origin . ( '/' === $path ? '/' : $path );
+	}
 	$page = (int) get_query_var( 'paged' );
 	return ( is_home() || is_tag() ) && $page > 1 ? "$url?page=$page" : $url; // Shopify keeps ?page=N
 }
@@ -252,13 +274,10 @@ function phloop_gtm_head() {
 		return;
 	}
 	$type = phloop_page_type();
-	$cart = function_exists( 'WC' ) && WC()->cart ? WC()->cart : null;
 	$data = array(
 		'page_type'  => $type,
 		'currency'   => 'INR',
-		'logged_in'  => is_user_logged_in(),
-		'cart_total' => $cart ? (float) $cart->get_total( 'edit' ) : 0,
-		'cart_items' => $cart ? $cart->get_cart_contents_count() : 0,
+		'logged_in'  => is_user_logged_in(), // page caches skip logged-in visitors, so this stays true to the viewer
 	);
 	if ( 'article' === $type ) {
 		$data['content_group'] = 'blog';
@@ -286,7 +305,12 @@ function phloop_gtm_head() {
 		}
 	}
 	?>
-	<script>window.dataLayer = window.dataLayer || []; window.dataLayer.push(<?php echo wp_json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG ); ?>);</script>
+	<script>window.dataLayer = window.dataLayer || []; window.dataLayer.push(<?php echo wp_json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG ); ?>);
+	// Cart figures are per visitor, so they are not written into the (cacheable) HTML:
+	// they are read from /cart.js and pushed as a separate event.
+	fetch('/cart.js', { headers: { 'Accept': 'application/json' } }).then(function (r) { return r.json(); }).then(function (c) {
+		window.dataLayer.push({ event: 'phloop_cart', cart_total: c.total_price / 100, cart_items: c.item_count });
+	}).catch(function () {});</script>
 	<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
 	new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
 	j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
@@ -554,3 +578,24 @@ add_filter( 'request', function ( $vars ) {
 add_filter( 'redirect_canonical', function ( $redirect ) {
 	return ( is_home() || is_tag() ) && isset( $_GET['page'] ) ? false : $redirect;
 }, 20 );
+
+/* Fixes grouped by area (QA ownership): each file is loaded if present. */
+foreach ( array( 'seo-extra', 'commerce', 'frontend', 'hardening', 'performance' ) as $phloop_inc ) {
+	if ( file_exists( __DIR__ . "/inc/$phloop_inc.php" ) ) {
+		require_once __DIR__ . "/inc/$phloop_inc.php";
+	}
+}
+
+/*
+ * Block-editor global styles (theme.json presets) are printed by their own
+ * hooks, not as an ordinary enqueued style, so the dequeue above misses them.
+ * Only WooCommerce's block-based cart, checkout and account pages use them.
+ */
+add_action( 'wp_enqueue_scripts', function () {
+	if ( function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() ) ) {
+		return;
+	}
+	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_global_styles' );
+	remove_action( 'wp_footer', 'wp_enqueue_global_styles', 1 );
+	remove_action( 'wp_body_open', 'wp_global_styles_render_svg_filters' );
+}, 1 );

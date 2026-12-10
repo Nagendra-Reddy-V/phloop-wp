@@ -6,7 +6,7 @@
  *
  *   php local/wp-cli.phar --allow-root --path=local/site eval-file tools/import/import.php [step ...]
  *
- * Steps: structure redirects product articles pages policies collections repair snapshots lastmod  (default: all)
+ * Steps: structure redirects product articles pages policies collections repair snapshots lastmod cleanup  (default: all)
  */
 
 if ( ! defined( 'WP_CLI' ) ) {
@@ -19,6 +19,11 @@ require_once ABSPATH . 'wp-admin/includes/image.php';
 
 // Shopify's file store for this shop (shop id 71267647603).
 const PHLOOP_SHOPIFY_FILES = 'https://cdn.shopify.com/s/files/1/0712/6764/7603/';
+
+// Importing is not editing: no revision per run (they piled up with every re-run and
+// kept the pre-import Shopify URLs), and no pingback/enclosure jobs for the imported posts.
+add_filter( 'wp_revisions_to_keep', '__return_zero' );
+remove_action( 'publish_post', '_publish_post_hook', 5 );
 
 function phloop_data( $name ) {
 	// eval-file runs this file inside a function, so no globals: the root comes from run.sh.
@@ -46,22 +51,40 @@ function phloop_original_src( $src ) {
 	return preg_replace( '/_(\d+x\d*|\d*x\d+)(_crop_[a-z]+)?(?=\.[a-z]+$)/i', '', $src );
 }
 
-/** Download an image once (matched by source URL) and return the attachment id. */
+/**
+ * The key an imported file is remembered by: its path in Shopify's file store
+ * ("files/x.png", "articles/y.jpg"), so no Shopify CDN address stays in the database.
+ */
+function phloop_source_key( $src ) {
+	return str_starts_with( $src, PHLOOP_SHOPIFY_FILES ) ? substr( $src, strlen( PHLOOP_SHOPIFY_FILES ) ) : $src;
+}
+
+/** Download an image once (matched by its Shopify file) and return the attachment id. */
 function phloop_media( $src, $alt = '', $parent = 0 ) {
 	$src = phloop_original_src( $src );
 	if ( ! $src ) {
 		return 0;
 	}
-	$existing = get_posts( array(
-		'post_type'   => 'attachment',
-		'post_status' => 'inherit',
-		'fields'      => 'ids',
-		'numberposts' => 1,
-		'meta_key'    => '_phloop_source',
-		'meta_value'  => $src,
-	) );
+	$key      = phloop_source_key( $src );
+	$existing = array();
+	foreach ( array_unique( array( $key, $src ) ) as $value ) { // $src: records from before the key was shortened
+		$existing = get_posts( array(
+			'post_type'   => 'attachment',
+			'post_status' => 'inherit',
+			'fields'      => 'ids',
+			'numberposts' => 1,
+			'meta_key'    => '_phloop_source',
+			'meta_value'  => $value,
+		) );
+		if ( $existing ) {
+			break;
+		}
+	}
 	if ( $existing ) {
 		$id = (int) $existing[0];
+		if ( get_post_meta( $id, '_phloop_source', true ) !== $key ) {
+			update_post_meta( $id, '_phloop_source', $key );
+		}
 	} else {
 		if ( preg_match( '/\.svg$/i', $src ) ) {
 			// media_sideload_image() only takes raster images; our own logos are SVG.
@@ -75,12 +98,25 @@ function phloop_media( $src, $alt = '', $parent = 0 ) {
 			WP_CLI::warning( "image failed: $src (" . $id->get_error_message() . ')' );
 			return 0;
 		}
-		update_post_meta( $id, '_phloop_source', $src );
+		update_post_meta( $id, '_phloop_source', $key );
 	}
-	if ( $alt !== '' ) {
+	delete_post_meta( $id, '_source_url' ); // set by media_sideload_image(); the Shopify CDN address
+	if ( $alt !== '' && get_post_meta( $id, '_wp_attachment_image_alt', true ) !== $alt ) {
 		update_post_meta( $id, '_wp_attachment_image_alt', $alt );
 	}
 	return $id;
+}
+
+/** alt text of every <img> in some markup, keyed by the original file URL. */
+function phloop_img_alts( $html ) {
+	$alts = array();
+	preg_match_all( '#<img\b[^>]*>#i', $html, $tags );
+	foreach ( $tags[0] as $tag ) {
+		if ( preg_match( '#\balt="([^"]+)"#i', $tag, $alt ) && preg_match( '#\bsrc="([^"]+)"#i', $tag, $src ) ) {
+			$alts[ phloop_original_src( html_entity_decode( $src[1] ) ) ] = html_entity_decode( $alt[1], ENT_QUOTES );
+		}
+	}
+	return $alts;
 }
 
 /**
@@ -92,18 +128,37 @@ function phloop_media( $src, $alt = '', $parent = 0 ) {
  */
 function phloop_localize( $html, $parent = 0, $absolute = false ) {
 	$prefix = $absolute ? 'https://www.phloop.com' : '';
+	// URLs inside inline JSON (variant pickers, JSON-LD) are written with escaped
+	// slashes and \u0026, which the patterns below would miss: unescape, localize,
+	// escape again.
+	$html = preg_replace_callback(
+		'#(?:https?:)?\\\\/\\\\/(?:(?:www\.)?phloop\.com\\\\/cdn\\\\/shop|cdn\.shopify\.com\\\\/s\\\\/files\\\\/1\\\\/0712\\\\/6764\\\\/7603)\\\\/[^"\s]+#i',
+		function ( $m ) use ( $parent, $absolute ) {
+			$plain = str_replace( array( '\\/', '\\u0026' ), array( '/', '&' ), $m[0] );
+			$local = phloop_localize( $plain, $parent, $absolute );
+			return str_replace( array( '/', '&' ), array( '\\/', '\\u0026' ), $local );
+		},
+		$html
+	);
+	$alts   = phloop_img_alts( $html );
 	$html   = preg_replace_callback(
-		'#(?:https?:)?//(?:www\.)?phloop\.com/cdn/shop/t/\d+/assets/([^?"\'\s)]+?)(?:_(?:\d+x\d*|x\d+))?(\.[a-z0-9]+)(?:\?[^"\'\s)]*)?(?=["\'\s)])#i',
+		// The lookahead also allows the end of the string: og:image values are a bare URL.
+		'#(?:https?:)?//(?:www\.)?phloop\.com/cdn/shop/t/\d+/assets/([^?"\'\s)]+?)(?:_(?:\d+x\d*|x\d+))?(\.[a-z0-9]+)(?:\?[^"\'\s)]*)?(?=["\'\s)]|$)#i',
 		fn( $m ) => $prefix . '/wp-content/themes/phloop/assets/' . $m[1] . $m[2],
 		$html
 	);
 	return preg_replace_callback(
 		'#(?:https?:)?//(?:(?:www\.)?phloop\.com/cdn/shop|cdn\.shopify\.com/s/files/1/0712/6764/7603)/(?:files|articles|products|collections)/[^"\'\s)]+#i',
-		function ( $m ) use ( $parent, $prefix ) {
+		function ( $m ) use ( $parent, $prefix, $alts ) {
 			$url = html_entity_decode( $m[0] );
 			$id  = phloop_media( $url, '', $parent );
 			if ( ! $id ) {
 				return $m[0];
+			}
+			// Content images keep the alt text the page gives them, in the media library too.
+			$alt = $alts[ phloop_original_src( $url ) ] ?? '';
+			if ( '' !== $alt && '' === (string) get_post_meta( $id, '_wp_attachment_image_alt', true ) ) {
+				update_post_meta( $id, '_wp_attachment_image_alt', $alt );
 			}
 			$size = 'full';
 			if ( preg_match( '/[?&]width=(\d+)/', $url, $w ) ) {
@@ -117,12 +172,28 @@ function phloop_localize( $html, $parent = 0, $absolute = false ) {
 	);
 }
 
+/**
+ * JSON-LD is plain text, but Shopify filled some of it from HTML-escaped strings
+ * ("Buyer&#39;s Guide", "iPhone &amp; Android", "&quot;PHLOOP&quot;"), which search
+ * engines show literally. Decode every string value; the structure stays as captured.
+ */
+function phloop_ld_clean( $ld ) {
+	if ( is_array( $ld ) ) {
+		return array_map( 'phloop_ld_clean', $ld );
+	}
+	return is_string( $ld ) ? html_entity_decode( $ld, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : $ld;
+}
+
+/** JSON-LD as stored in _phloop_json_ld: cleaned, Shopify URLs pointed here (absolute). */
+function phloop_ld_json( $ld, $parent = 0 ) {
+	return $ld ? phloop_localize( wp_json_encode( phloop_ld_clean( $ld ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), $parent, true ) : '';
+}
+
 /** Head data captured from the live page: canonical, robots, og:image, JSON-LD. */
 function phloop_import_head( $id, $row ) {
 	update_post_meta( $id, '_phloop_robots', $row['robots'] ?? '' );
 	update_post_meta( $id, '_phloop_og_image', phloop_localize( $row['og_image'] ?? '', $id, true ) );
-	$ld = $row['json_ld'] ?? array();
-	update_post_meta( $id, '_phloop_json_ld', $ld ? wp_slash( phloop_localize( wp_json_encode( $ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), $id, true ) ) : '' );
+	update_post_meta( $id, '_phloop_json_ld', wp_slash( phloop_ld_json( $row['json_ld'] ?? array(), $id ) ) );
 }
 
 /** Find or create a page at a path like "pages/faq"; returns its id. */
@@ -193,6 +264,19 @@ function phloop_step_structure() {
 			wp_delete_post( $p->ID, true );
 		}
 	}
+	// Shopify articles have no categories, but WordPress files every post under its default
+	// one: call it after the blog instead of "Uncategorized".
+	$cat = get_term( (int) get_option( 'default_category' ), 'category' );
+	if ( $cat && ! is_wp_error( $cat ) && 'uncategorized' === $cat->slug ) {
+		wp_update_term( $cat->term_id, 'category', array( 'name' => 'Drops', 'slug' => 'drops' ) );
+	}
+	// WordPress's privacy page and WooCommerce's returns page point at the Shopify policies.
+	foreach ( array( 'wp_page_for_privacy_policy' => 'policies/privacy-policy', 'woocommerce_refund_returns_page_id' => 'policies/refund-policy' ) as $option => $path ) {
+		$p = get_page_by_path( $path );
+		if ( $p ) {
+			update_option( $option, $p->ID );
+		}
+	}
 	flush_rewrite_rules( false );
 	WP_CLI::success( 'structure' );
 }
@@ -217,6 +301,17 @@ function phloop_step_product() {
 		$product->set_description( phloop_localize( $p['body_html'] ) );
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
+		// Its collections (product categories), so WooCommerce does not file it under "Uncategorized".
+		$cats = array();
+		foreach ( (array) phloop_data( 'collections' ) as $c ) {
+			$t = 'all' === $c['handle'] ? null : get_term_by( 'slug', $c['handle'], 'product_cat' );
+			if ( $t ) {
+				$cats[] = $t->term_id;
+			}
+		}
+		if ( $cats ) {
+			$product->set_category_ids( $cats );
+		}
 
 		// Attributes from Shopify options (e.g. Material, Pack).
 		$attrs = array();
@@ -269,6 +364,7 @@ function phloop_step_product() {
 				$var->set_sale_price( '' );
 			}
 			$var->set_sku( $v['sku'] ?: '' );
+			$var->set_menu_order( (int) ( $v['position'] ?? 0 ) ); // Shopify's variant order, also in wp-admin
 			$var->set_status( 'publish' );
 			$var->set_manage_stock( false );
 			$var->set_stock_status( 'instock' );
@@ -294,23 +390,32 @@ function phloop_step_articles() {
 	foreach ( (array) phloop_data( 'articles' ) as $a ) {
 		$existing = get_page_by_path( $a['handle'], OBJECT, 'post' );
 		$data     = array_merge( array(
-			'post_type'    => 'post',
-			'post_status'  => 'publish',
-			'post_name'    => $a['handle'],
-			'post_title'   => $a['title'],
-			'post_content' => $a['body_html'],
-			'post_excerpt' => $excerpts[ $a['handle'] ] ?? ( $a['excerpt'] ?? '' ),
-			'post_author'  => phloop_author( $a['author'] ?? '' ),
+			'post_type'      => 'post',
+			'post_status'    => 'publish',
+			'post_name'      => $a['handle'],
+			'post_title'     => $a['title'],
+			'post_excerpt'   => $excerpts[ $a['handle'] ] ?? ( $a['excerpt'] ?? '' ),
+			'post_author'    => phloop_author( $a['author'] ?? '' ),
+			'comment_status' => 'closed', // the Shopify blog has no comments
+			'ping_status'    => 'closed',
 		), phloop_dates( $a['published_at'] ?? '' ) );
 		if ( $existing ) {
 			$data['ID'] = $existing->ID;
+		} else {
+			$id = wp_insert_post( wp_slash( $data ), true ); // the id first: the body's images attach to it
+			if ( is_wp_error( $id ) ) {
+				WP_CLI::warning( "{$a['handle']}: " . $id->get_error_message() );
+				continue;
+			}
+			$data['ID'] = $id;
 		}
-		$id = wp_insert_post( wp_slash( $data ), true );
+		// Never store the body with Shopify CDN addresses, not even for a moment.
+		$data['post_content'] = phloop_localize( $a['body_html'], $data['ID'] );
+		$id                   = wp_insert_post( wp_slash( $data ), true );
 		if ( is_wp_error( $id ) ) {
 			WP_CLI::warning( "{$a['handle']}: " . $id->get_error_message() );
 			continue;
 		}
-		wp_update_post( wp_slash( array( 'ID' => $id, 'post_content' => phloop_localize( $a['body_html'], $id ) ) ) );
 		wp_set_post_tags( $id, $a['tags'] ?? array(), false );
 		if ( ! empty( $a['image']['src'] ) ) {
 			$aid = phloop_media( $a['image']['src'], $a['image']['alt'] ?? '', $id );
@@ -388,17 +493,29 @@ function phloop_step_policies() {
 /** Collections become WooCommerce product categories (except "all", which is the shop page). */
 function phloop_step_collections() {
 	$product = get_page_by_path( 'phloop-bracelet-phone-holder', OBJECT, 'product' );
+	$tids    = array();
 	foreach ( (array) phloop_data( 'collections' ) as $c ) {
 		if ( 'all' === $c['handle'] ) {
 			continue;
 		}
-		$term = get_term_by( 'slug', $c['handle'], 'product_cat' );
-		$tid  = $term ? $term->term_id : wp_insert_term( $c['h1'] ?: $c['handle'], 'product_cat', array( 'slug' => $c['handle'] ) )['term_id'];
-		if ( $product ) {
-			wp_set_object_terms( $product->ID, array( (int) $tid ), 'product_cat', true );
-		}
+		$term   = get_term_by( 'slug', $c['handle'], 'product_cat' );
+		$tid    = $term ? $term->term_id : wp_insert_term( $c['h1'] ?: $c['handle'], 'product_cat', array( 'slug' => $c['handle'] ) )['term_id'];
+		$tids[] = (int) $tid;
 		update_term_meta( $tid, '_phloop_seo_title', $c['seo_title'] ?? '' );
 		update_term_meta( $tid, '_phloop_seo_description', $c['seo_description'] ?? '' );
+	}
+	if ( $product && $tids ) {
+		// Exactly the Shopify collections: replaces WooCommerce's default "Uncategorized".
+		wp_set_object_terms( $product->ID, $tids, 'product_cat', false );
+	}
+	// New products go to the store's own collection; WooCommerce's empty "Uncategorized"
+	// category (and its /collections/uncategorized archive, not a Shopify URL) goes.
+	$uncat = get_term_by( 'slug', 'uncategorized', 'product_cat' );
+	if ( $tids && $uncat ) {
+		update_option( 'default_product_cat', $tids[0] );
+		if ( 0 === (int) $uncat->count ) {
+			wp_delete_term( $uncat->term_id, 'product_cat' );
+		}
 	}
 	WP_CLI::success( 'collections' );
 }
@@ -466,7 +583,7 @@ function phloop_step_snapshots() {
 		list( $id, $term ) = phloop_object_for_path( $path );
 		if ( $term ) {
 			update_term_meta( $term->term_id, '_phloop_snapshot', wp_slash( phloop_localize( $row['main_html'] ) ) );
-			update_term_meta( $term->term_id, '_phloop_json_ld', wp_slash( phloop_localize( wp_json_encode( $row['json_ld'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 0, true ) ) );
+			update_term_meta( $term->term_id, '_phloop_json_ld', wp_slash( phloop_ld_json( $row['json_ld'] ?? array() ) ) );
 			update_term_meta( $term->term_id, '_phloop_robots', $row['robots'] ?? '' );
 			$n++;
 			continue;
@@ -496,7 +613,12 @@ function phloop_step_snapshots() {
 function phloop_step_repair() {
 	$brands = (array) phloop_data( 'repair_brands' );
 	$models = (array) phloop_data( 'repair_models' );
-	update_option( 'phloop_repair_brands', $brands, false );
+	// The brand rows keep their head data too: point its Shopify URLs here like everywhere else.
+	update_option( 'phloop_repair_brands', array_map( function ( $b ) {
+		$b['og_image'] = phloop_localize( $b['og_image'] ?? '', 0, true );
+		$b['json_ld']  = json_decode( phloop_ld_json( $b['json_ld'] ?? array() ) ?: '[]', true );
+		return $b;
+	}, $brands ), false );
 	foreach ( $brands as $b ) {
 		$id = phloop_page( ltrim( $b['path'], '/' ), $b['h1'] );
 		update_post_meta( $id, '_repair_brand_slug', $b['slug'] );
@@ -528,9 +650,24 @@ function phloop_step_repair() {
 	WP_CLI::success( count( $brands ) . ' repair brands, ' . count( $models ) . ' models' );
 }
 
+/**
+ * Revisions the importer itself made (author 0 = WP-CLI) before it stopped making them:
+ * hundreds of copies of every post and page, holding the pre-import Shopify URLs.
+ * Revisions saved by a person in wp-admin have an author and are kept.
+ */
+function phloop_step_cleanup() {
+	global $wpdb;
+	$ids = $wpdb->get_col( "SELECT r.ID FROM {$wpdb->posts} r JOIN {$wpdb->posts} p ON p.ID = r.post_parent
+		WHERE r.post_type = 'revision' AND r.post_author = 0 AND p.post_type IN ('post', 'page')" );
+	foreach ( $ids as $id ) {
+		wp_delete_post_revision( (int) $id );
+	}
+	WP_CLI::success( count( $ids ) . ' import revisions removed' );
+}
+
 /* ---------------------------------------------------------------- run */
 
-$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'collections', 'repair', 'snapshots', 'lastmod' );
+$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'collections', 'repair', 'snapshots', 'lastmod', 'cleanup' );
 foreach ( $steps as $step ) {
 	$fn = "phloop_step_$step";
 	if ( ! function_exists( $fn ) ) {

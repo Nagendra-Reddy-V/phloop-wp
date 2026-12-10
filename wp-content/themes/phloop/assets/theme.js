@@ -275,14 +275,41 @@
     var drawer = document.getElementById('cartDrawer');
     if (!drawer) return;
 
-    // Open cart
+    // Keep aria-hidden in step with the "open" class, whoever opens the drawer
+    // (header button, add to cart, sticky bar, product page); move focus into
+    // it on open and back to where it was on close.
+    var lastFocus = null;
+    if ('MutationObserver' in window) {
+      new MutationObserver(function() {
+        var isOpen = drawer.classList.contains('open');
+        if ((drawer.getAttribute('aria-hidden') === 'false') === isOpen) return;
+        drawer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+        if (isOpen) {
+          lastFocus = document.activeElement;
+          var closeBtn = drawer.querySelector('.cart-drawer__close');
+          if (closeBtn) closeBtn.focus({ preventScroll: true });
+        } else if (lastFocus && lastFocus.focus && document.contains(lastFocus)) {
+          lastFocus.focus({ preventScroll: true });
+          lastFocus = null;
+        }
+      }).observe(drawer, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // Open cart (re-read the cart: the drawer markup is static and another
+    // page or tab may have changed it)
     document.querySelectorAll('[data-cart-open]').forEach(function(btn) {
       btn.addEventListener('click', function(e) {
         e.preventDefault();
         drawer.classList.add('open');
         document.body.style.overflow = 'hidden';
+        refreshCart();
       });
     });
+
+    // The header badge and drawer are static markup (Liquid used to print the
+    // count). When WooCommerce says the cart has items, fill them on load.
+    // A cookie check, so cached pages stay correct for every visitor.
+    if (/(?:^|;\s*)woocommerce_items_in_cart=1/.test(document.cookie)) refreshCart();
 
     // Close cart
     document.querySelectorAll('[data-cart-close]').forEach(function(btn) {
@@ -320,7 +347,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: parseInt(variantId, 10), quantity: quantity })
         })
-        .then(function(res) { return res.json(); })
+        .then(cartJson)
         .then(function(data) {
           btn.textContent = 'Added ✓';
           if (navigator.vibrate) navigator.vibrate(10);
@@ -339,8 +366,14 @@
         })
         .catch(function(err) {
           console.error('Add to cart error:', err);
-          btn.textContent = originalText;
-          btn.disabled = false;
+          // Not "Added": say it briefly; the full reason (e.g. the per-line
+          // limit) is the button's tooltip and the console message.
+          btn.textContent = 'Could not add - see cart';
+          if (err && err.message) btn.title = err.message;
+          setTimeout(function() {
+            btn.textContent = originalText;
+            btn.disabled = false;
+          }, 2500);
         });
       });
     });
@@ -369,7 +402,7 @@
               throw new Error('No product variants found in catalog');
             }
           })
-          .then(function(res) { return res.json(); })
+          .then(cartJson)
           .then(function() {
             btn.textContent = 'Added ✓';
             setTimeout(function() {
@@ -424,16 +457,16 @@
   function cartItemHtml(item) {
     var title = cartEsc(item.product_title || item.title);
     var variant = (item.variant_title && item.variant_title !== 'Default Title') ? '<div class="cart-item__variant">' + cartEsc(item.variant_title) + '</div>' : '';
-    var img = item.image ? '<a href="' + item.url + '"><img class="cart-item__image" src="' + item.image + '" alt="' + title + '" width="68" height="68" loading="lazy"></a>' : '<span class="cart-item__image"></span>';
+    var img = item.image ? '<a href="' + cartEsc(item.url) + '"><img class="cart-item__image" src="' + cartEsc(item.image) + '" alt="' + title + '" width="68" height="68" loading="lazy"></a>' : '<span class="cart-item__image"></span>';
     var mrp = lineMrp(item);
     var priceBlock = mrp
       ? '<span class="cart-item__prices"><s class="cart-item__mrp">' + cartMoney(mrp) + '</s><span class="cart-item__line" data-line>' + cartMoney(item.final_line_price) + '</span></span>'
       : '<span class="cart-item__line" data-line>' + cartMoney(item.final_line_price) + '</span>';
     return '' +
-      '<div class="cart-item" data-key="' + item.key + '">' +
+      '<div class="cart-item" data-key="' + cartEsc(item.key) + '">' +
         img +
         '<div class="cart-item__details">' +
-          '<div class="cart-item__title"><a href="' + item.url + '">' + title + '</a></div>' +
+          '<div class="cart-item__title"><a href="' + cartEsc(item.url) + '">' + title + '</a></div>' +
           variant +
           '<div class="cart-item__row">' +
             '<div class="cart-item__qty">' +
@@ -490,6 +523,18 @@
     updateFooterTotals(cart);
   }
 
+  // A cart API response as data; an HTTP error (422 limit, 400 stale line) re-syncs
+  // the drawer from /cart.js and rejects with Shopify's description.
+  function cartJson(res) {
+    return res.json().catch(function() { return {}; }).then(function(d) {
+      if (!res.ok) {
+        refreshCart();
+        throw new Error(d.description || d.message || ('Cart error ' + res.status));
+      }
+      return d;
+    });
+  }
+
   // Load / after add-to-cart: one fetch, then render
   function refreshCart() {
     fetch('/cart.js', { headers: { 'Accept': 'application/json' } })
@@ -508,7 +553,7 @@
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ id: key, quantity: Math.max(0, quantity) })
     })
-    .then(function(res) { return res.json(); })
+    .then(cartJson)
     .then(function(cart) {
       updateCartCount(cart);
 
