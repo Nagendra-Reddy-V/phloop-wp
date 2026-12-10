@@ -240,10 +240,11 @@ def check_variants():
     # trailing slash, case, /index
     for p in (prod, "/pages/faq", "/blogs/drops", art, "/collections/all", "/policies/refund-policy"):
         expect(p + "/", status=301, location=p)
-        # owner decision: as on Shopify, any case is served, with the lowercase canonical
-        expect(p.upper(), status=200, canonical=p, noindex=False)
-    expect("/Pages/Faq", status=200, canonical="/pages/faq", noindex=False)
-    expect("/blogs/drops/tagged/CEIR", status=200, canonical="/blogs/drops/tagged/ceir", noindex=True)
+        # owner decision: uppercase paths 301 to lowercase
+        expect(p.upper(), status=301, location=p)
+    expect("/Pages/Faq", status=301, location="/pages/faq")
+    expect("/blogs/drops/tagged/CEIR", status=301, location="/blogs/drops/tagged/ceir")
+    expect("/COLLECTIONS/ALL" + prod.upper(), status=200, canonical=prod, noindex=False)
     for p in ("/index", prod + "/index", "/pages/faq/index"):
         expect(p, status=(301, 404), gone_ok=True)
     # Shopify variant links
