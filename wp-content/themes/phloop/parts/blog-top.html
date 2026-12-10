@@ -1,0 +1,148 @@
+<div class="shopify-section" id="shopify-section-template--19853836255347__main"><style>
+  .phblog { background: var(--color-bg-dark); color: var(--color-text-white); }
+  .phblog__inner { max-width: 1200px; margin: 0 auto; padding: 0 var(--space-xl); }
+  .phblog__hero-band { background: #0E0E10; color: #FFFFFF; }
+  .phblog__hero-band .phblog__title { color: #FFFFFF; }
+  .phblog__hero-band .phblog__subtitle { color: rgba(255,255,255,0.7); }
+  .phblog__body { padding: var(--space-2xl) 0 var(--space-3xl); color: var(--color-text-white); }
+
+  /* Hero */
+  .phblog__hero { text-align: center; padding: 56px var(--space-xl) var(--space-2xl); }
+  .phblog__eyebrow {
+    display: inline-block; font-size: var(--font-size-xs); font-weight: var(--fw-bold);
+    letter-spacing: 0.15em; text-transform: uppercase; color: var(--color-primary);
+    margin-bottom: var(--space-md);
+  }
+  .phblog__title { font-size: clamp(2.2rem, 5vw, 3.5rem); font-weight: var(--fw-heading); line-height: 1.05; margin: 0 auto var(--space-md); max-width: 760px; }
+  .phblog__subtitle { font-size: var(--font-size-lg); color: var(--color-text-muted); max-width: 760px; margin: 0 auto; line-height: 1.6; }
+
+  /* Featured */
+  .phblog__featured {
+    display: grid; grid-template-columns: 1.1fr 1fr; gap: var(--space-2xl);
+    align-items: center; background: var(--color-bg-dark-alt);
+    border: 1px solid var(--hairline-soft); border-radius: var(--radius-xl);
+    overflow: hidden; margin-bottom: var(--space-3xl);
+  }
+  .phblog__featured-media { position: relative; aspect-ratio: 16/11; overflow: hidden; }
+  .phblog__featured-media img { width: 100%; height: 100%; object-fit: cover; }
+  .phblog__featured-media-fallback {
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #FFE9D2, #FFF6EA); color: var(--color-primary);
+  }
+  .phblog__featured-body { padding: var(--space-2xl) var(--space-2xl) var(--space-2xl) 0; }
+  .phblog__featured-flag {
+    display: inline-block; font-size: var(--font-size-xs); font-weight: var(--fw-bold);
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-primary); margin-bottom: var(--space-sm);
+  }
+  .phblog__featured-title { font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: var(--fw-black); line-height: 1.15; margin: 0 0 var(--space-md); }
+  .phblog__featured-title a { color: var(--color-text-white); text-decoration: none; transition: color .2s ease; }
+  .phblog__featured-title a:hover { color: var(--color-primary); }
+  .phblog__featured-excerpt { color: var(--color-text-muted); font-size: var(--font-size-md); line-height: 1.7; margin-bottom: var(--space-lg); }
+
+  /* Meta row */
+  .phblog__meta { display: flex; align-items: center; gap: var(--space-md); font-size: var(--font-size-sm); color: var(--color-text-muted); margin-bottom: var(--space-md); flex-wrap: wrap; }
+  .phblog__meta span { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Grid */
+  .phblog__grid-title { font-size: var(--font-size-xl); font-weight: var(--fw-black); margin: 0 0 var(--space-xl); }
+  /* Fixed three across, never more. Column count is explicit rather than
+     auto-fit so the row never resolves to 4 on a wide screen, which is what
+     made the page-size arithmetic (lead card + 12) stop dividing evenly.
+     A card that is both :last-child and at a row start is alone on its row,
+     so it is moved to the middle column rather than left hanging. */
+  .phblog__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-xl);
+    margin-bottom: var(--space-3xl);
+  }
+  .phblog__grid > .phblog__card:last-child:nth-child(3n + 1) { grid-column: 2; }
+  .phblog__card {
+    background: var(--color-bg-dark-alt); border: 1px solid var(--hairline-soft);
+    border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column;
+    transition: transform .25s ease, border-color .25s ease;
+  }
+  .phblog__card:hover { transform: translateY(-4px); border-color: rgba(255,77,46,0.4); }
+  .phblog__card-media { aspect-ratio: 16/10; overflow: hidden; }
+  .phblog__card-media img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+  .phblog__card:hover .phblog__card-media img { transform: scale(1.04); }
+  .phblog__card-media-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #FFE9D2, #FFF6EA); color: var(--color-primary); }
+  .phblog__card-body { padding: var(--space-lg); display: flex; flex-direction: column; flex: 1; }
+  .phblog__card-tag { font-size: var(--font-size-xs); font-weight: var(--fw-bold); letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-primary); margin-bottom: var(--space-xs); }
+  .phblog__card-title { font-size: var(--font-size-lg); font-weight: var(--fw-bold); line-height: 1.25; margin: 0 0 var(--space-sm); }
+  .phblog__card-title a { color: var(--color-text-white); text-decoration: none; }
+  .phblog__card-title a:hover { color: var(--color-primary); }
+  .phblog__card-excerpt { font-size: var(--font-size-sm); color: var(--color-text-muted); line-height: 1.6; margin: 0 0 var(--space-md); flex: 1; }
+  .phblog__card-foot { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-xs); color: var(--color-text-muted); }
+  .phblog__readmore { color: var(--color-primary); font-weight: var(--fw-bold); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Newsletter */
+  .phblog__news { background: var(--color-primary); border-radius: var(--radius-xl); padding: var(--space-3xl) var(--space-2xl); text-align: center; margin-bottom: var(--space-3xl); }
+  .phblog__news h2 { font-size: clamp(1.5rem, 3.5vw, 2.25rem); font-weight: var(--fw-heading); color: #fff; margin: 0 0 var(--space-sm); }
+  .phblog__news p { color: rgba(255,255,255,0.9); font-size: var(--font-size-md); margin: 0 auto var(--space-xl); max-width: 480px; }
+  .phblog__news-form { display: flex; gap: var(--space-sm); max-width: 480px; margin: 0 auto; flex-wrap: wrap; justify-content: center; }
+  .phblog__news-input { flex: 1; min-width: 220px; padding: 15px 20px; border: none; border-radius: var(--radius-pill); font-size: var(--font-size-md); color: #15151A; }
+  /* The panel behind this button is already --color-primary, so an orange
+     button vanished into it. Inverted to a solid white pill with orange text -
+     the same treatment buttons get on the orange final-offer band. */
+  .phblog__news-btn { background: #FFFFFF; color: var(--color-primary); font-weight: var(--fw-bold); padding: 15px 32px; border: none; border-radius: var(--radius-pill); font-size: var(--font-size-md); cursor: pointer; transition: transform .2s ease, box-shadow .2s ease, background .2s ease; }
+  .phblog__news-btn:hover { background: #FFF3EF; transform: translateY(-2px); box-shadow: 0 10px 30px rgba(0,0,0,0.18); }
+  .phblog__news-btn:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 3px; }
+  .phblog__news-note { color: rgba(255,255,255,0.8); font-size: var(--font-size-xs); margin-top: var(--space-md); }
+  .phblog__news-success { background: rgba(255,255,255,0.18); color: #fff; padding: 14px 22px; border-radius: var(--radius-pill); display: inline-block; font-weight: var(--fw-bold); }
+
+  /* Pagination */
+  /* Sits directly under the article grid, above the newsletter block, so a
+     reader who reaches the end of a page moves to the next one without
+     scrolling past a full-bleed CTA first. */
+  .phblog__pagination { display: flex; justify-content: center; gap: var(--space-sm); margin-bottom: var(--space-3xl); }
+  .phblog__pagination a, .phblog__pagination span { padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--hairline); color: var(--color-text-muted); text-decoration: none; font-weight: var(--fw-bold); font-size: var(--font-size-sm); }
+  .phblog__pagination a:hover { border-color: var(--color-primary); color: var(--color-text-white); }
+  .phblog__pagination .current { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+
+  .phblog__empty { text-align: center; color: var(--color-text-muted); padding: var(--space-3xl) 0; }
+
+  @media (max-width: 1000px) {
+    .phblog__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .phblog__grid > .phblog__card:last-child:nth-child(3n + 1) { grid-column: auto; }
+  }
+  @media (max-width: 640px) {
+    .phblog__grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 800px) {
+    .phblog__featured { grid-template-columns: 1fr; }
+    .phblog__featured-body { padding: 0 var(--space-xl) var(--space-2xl); }
+    .phblog__hero { padding-top: 36px; }
+  }
+</style>
+<div class="phblog">
+<header class="phblog__hero-band">
+<div class="phblog__inner">
+<div class="phblog__hero">
+<div style="display:flex; justify-content:center; margin-bottom: var(--space-md);"><nav aria-label="Breadcrumb" class="breadcrumbs breadcrumbs--dark">
+<ol class="breadcrumbs__list">
+<li class="breadcrumbs__item"><a href="/">Home</a></li><li aria-current="page" class="breadcrumbs__item">Drops</li></ol>
+</nav><style>
+  .breadcrumbs { font-size: var(--font-size-xs); color: var(--color-text-muted); }
+  .breadcrumbs__list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; margin: 0; padding: 0; }
+  .breadcrumbs__item { display: inline-flex; align-items: center; gap: 6px; }
+  .breadcrumbs__item:not(:first-child)::before { content: "/"; color: var(--color-text-muted); opacity: 0.6; }
+  .breadcrumbs__item a { color: var(--color-text-muted); text-decoration: none; transition: color var(--transition-fast); }
+  .breadcrumbs__item a:hover { color: var(--color-primary); }
+  .breadcrumbs__item[aria-current="page"] { color: var(--color-text-white); font-weight: var(--fw-semibold); }
+  /* On dark mastheads */
+  .breadcrumbs--dark, .breadcrumbs--dark .breadcrumbs__item a { color: rgba(255,255,255,0.7); }
+  .breadcrumbs--dark .breadcrumbs__item:not(:first-child)::before { color: rgba(255,255,255,0.45); }
+  .breadcrumbs--dark .breadcrumbs__item a:hover { color: var(--color-primary); }
+  .breadcrumbs--dark .breadcrumbs__item[aria-current="page"] { color: #FFFFFF; }
+</style>
+</div>
+<span class="phblog__eyebrow">The PHLOOP Journal</span>
+<h1 class="phblog__title">Drops</h1>
+<p class="phblog__subtitle">Guides, comparisons, and ideas on keeping your phone safe, hands-free, and always within reach.</p>
+</div>
+</div>
+</header>
+<div class="phblog__body surface-light">
+<div class="phblog__inner">

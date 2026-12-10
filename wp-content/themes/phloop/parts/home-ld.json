@@ -1,0 +1,136 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+
+    {
+      "@type": "Organization",
+      "@id": "https://www.phloop.com/#organization",
+      "name": "PHLOOP",
+      "alternateName": "Phloop Innovations",
+      "url": "https://www.phloop.com",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https:\/\/www.phloop.com\/cdn\/shop\/t\/4\/assets\/logo-black.png?v=125089960045205180501782369445",
+        "width": 200,
+        "height": 60
+      },
+      "description": "PHLOOP is an India-based brand that makes the Bracelet Phone Holder (BPH) - a wearable wrist tether that keeps your smartphone secure and hands-free. Wear it like jewelry, clip your phone in, and end accidental drops forever.",
+      "slogan": "Wear Your Connection!",
+      "foundingDate": "2024",
+      "foundingLocation": {
+        "@type": "Place",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Hyderabad",
+          "addressRegion": "Telangana",
+          "addressCountry": "IN"
+        }
+      },
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "Customer Service",
+        "email": "phloopsupport@gmail.com",
+        "availableLanguage": ["English", "Hindi"],
+        "areaServed": "IN"
+      },
+      "knowsAbout": [
+        "bracelet phone holder",
+        "phone bracelet",
+        "mobile bracelet",
+        "phone tether",
+        "anti-drop phone accessory",
+        "wrist phone strap",
+        "hands-free phone carry",
+        "smartphone drop protection"
+      ],
+      "sameAs": [
+        "https://www.instagram.com/wearphloop",
+        "https://www.facebook.com/wearphloop",
+        "https://www.youtube.com/@wearphloop",
+        "https://www.linkedin.com/company/phloop",
+        "https://x.com/wearphloop",
+        "https://www.threads.net/@wearphloop"
+      ]
+    },
+
+    {
+      "@type": "WebSite",
+      "@id": "https://www.phloop.com/#website",
+      "url": "https://www.phloop.com",
+      "name": "PHLOOP - Bracelet Phone Holder",
+      "description": "Wear Your Connection! PHLOOP is the world's first bracelet phone holder - a premium wrist-worn phone tether that eliminates accidental drops. Free shipping across India. Launch price ₹499.",
+      "inLanguage": "en-IN",
+      "publisher": { "@id": "https://www.phloop.com/#organization" }},
+
+    {
+      "@type": "WebPage",
+      "@id": "https://www.phloop.com/#webpage",
+      "url": "https://www.phloop.com/",
+      "name": "PHLOOP - BPH - Bracelet Phone Holder",
+      "description": "Wear Your Connection!",
+      "inLanguage": "en-IN",
+      "isPartOf": { "@id": "https://www.phloop.com/#website" },
+      "about": { "@id": "https://www.phloop.com/#organization" },
+      "datePublished": "2024-01-01",
+      "dateModified": "2026-12-10",
+      "speakable": {
+        "@type": "SpeakableSpecification",
+        "cssSelector": [".cdrop__title", ".cdrop__sub", ".dropcmp__title"]
+      }
+    },
+
+    {
+      "@type": "HowTo",
+      "@id": "https://www.phloop.com/#howto-use",
+      "name": "How to use the PHLOOP Bracelet Phone Holder",
+      "description": "Set up your PHLOOP bracelet phone holder in under two minutes - three simple steps to hands-free, drop-safe phone use.",
+      "totalTime": "PT2M",
+      "supply": { "@type": "HowToSupply", "name": "PHLOOP Bracelet Phone Holder" },
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "Wear the bracelet",
+          "text": "Slip the PHLOOP bracelet onto your wrist and adjust the clasp for a comfortable fit (fits wrists from 16 to 22 cm)."
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "Fit the tether tab",
+          "text": "Tuck the slim tether tab inside your phone case so its metal connector sits at the charging port - no adhesive, works with any case closed at the bottom."
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "Clip in and go",
+          "text": "Clip the bracelet's stainless steel lobster clasp to the tether tab. Your phone is now tethered to your wrist and drop-safe - unclip anytime for free use."
+        }
+      ]
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.phloop.com" }
+      ]
+    },
+    {
+      "@type": "ItemList",
+      "@id": "https://www.phloop.com/#productlist",
+      "name": "PHLOOP Bracelet Phone Holder - Product Range",
+      "description": "The PHLOOP Bracelet Phone Holder in two materials - Active Silicone and Elite Stainless Steel - with Solo (1), Couple (2), Trio (3) and Family (4) packs.",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "PHLOOP Bracelet Phone Holder - Active Silicone",
+          "url": "https://www.phloop.com/products/phloop-bracelet-phone-holder"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "PHLOOP Bracelet Phone Holder - Elite Stainless Steel",
+          "url": "https://www.phloop.com/products/phloop-bracelet-phone-holder?variant=45214919950451"
+        }
+      ]
+    }]
+}

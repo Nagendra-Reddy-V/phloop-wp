@@ -175,7 +175,7 @@ function phloop_cart_json() {
 	$items = array();
 	foreach ( WC()->cart->get_cart() as $key => $line ) {
 		$product = $line['data'];
-		$vid     = $line['variation_id'] ?: $line['product_id'];
+		$vid     = phloop_public_variant_id( $line['variation_id'] ?: $line['product_id'] );
 		$parent  = wc_get_product( $line['product_id'] );
 		$attrs   = $line['variation'] ? array_values( array_filter( $line['variation'] ) ) : array();
 		$line_total = $line['line_total'] + $line['line_tax'];
@@ -227,7 +227,7 @@ function phloop_products_json() {
 		foreach ( $p->is_type( 'variable' ) ? $p->get_children() : array( $p->get_id() ) as $vid ) {
 			$v          = wc_get_product( $vid );
 			$variants[] = array(
-				'id'               => $vid,
+				'id'               => phloop_public_variant_id( $vid ),
 				'title'            => $v->is_type( 'variation' ) ? implode( ' / ', array_filter( $v->get_variation_attributes() ) ) : 'Default Title',
 				'price'            => wc_format_decimal( $v->get_price(), 2 ),
 				'compare_at_price' => $v->is_on_sale() ? wc_format_decimal( $v->get_regular_price(), 2 ) : null,

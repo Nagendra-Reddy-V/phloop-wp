@@ -1,0 +1,81 @@
+<div class="shopify-section" id="shopify-section-befikar-ticker"><section aria-label="PHLOOP in one line" class="bftick">
+<style>
+    .bftick {
+      background: #0E0E10;
+      overflow: hidden;
+      padding: 1.6rem 0;
+    }
+    .bftick__link {
+      display: block;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .bftick__track {
+      display: flex;
+      width: max-content;
+      animation: bftickScroll 45s linear infinite;
+      transition: opacity 0.2s ease;
+    }
+    .bftick:hover .bftick__track { animation-play-state: paused; opacity: 0.92; }
+    .bftick__track--rev { animation-direction: reverse; }
+    .bftick--mint .bftick__item em { color: #18A97B; }
+    @keyframes bftickScroll {
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+    .bftick__group {
+      display: flex;
+      align-items: center;
+      gap: 1.75rem;
+      padding-right: 1.75rem;
+      flex-shrink: 0;
+    }
+    .bftick__item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 1.75rem;
+      font-family: var(--font-display);
+      font-size: clamp(1.35rem, 2.6vw, 2rem);
+      font-weight: var(--fw-bold);
+      letter-spacing: -0.015em;
+      color: rgba(255,255,255,0.9);
+      white-space: nowrap;
+    }
+    .bftick__item em {
+      font-family: var(--font-accent);
+      font-style: italic;
+      font-weight: var(--fw-accent);
+      color: var(--color-primary);
+      /* Newsreader's x-height is much smaller than Plus Jakarta's -
+         upscale so both read the same optical size on one baseline */
+      font-size: 1.18em;
+      line-height: 1;
+    }
+    .bftick__heart {
+      color: var(--color-primary);
+      font-size: 0.85rem;
+      opacity: 0.9;
+      align-self: center;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .bftick { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .bftick__track { animation: none; }
+    }
+  </style><a aria-label="Shop the PHLOOP bracelet phone holder" class="bftick__link" href="/products/phloop-bracelet-phone-holder">
+<div class="bftick__track">
+<div aria-hidden="false" class="bftick__group"><span class="bftick__item">Fear of dropping: <em>uninstalled.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Wet hands drop phones. <em>Wrists don't.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Scroll <em>befikar.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Hold your phone like it's <em>not ₹80,000.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Toddler grabbed it. <em>Toddler lost.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Your grip gets tired. <em>Your wrist doesn't.</em><span aria-hidden="true" class="bftick__heart">♥</span></span></div>
+<div aria-hidden="true" class="bftick__group"><span class="bftick__item">Fear of dropping: <em>uninstalled.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Wet hands drop phones. <em>Wrists don't.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Scroll <em>befikar.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Hold your phone like it's <em>not ₹80,000.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Toddler grabbed it. <em>Toddler lost.</em><span aria-hidden="true" class="bftick__heart">♥</span></span>
+<span class="bftick__item">Your grip gets tired. <em>Your wrist doesn't.</em><span aria-hidden="true" class="bftick__heart">♥</span></span></div>
+</div>
+</a>
+</section>
+</div>

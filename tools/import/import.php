@@ -6,7 +6,7 @@
  *
  *   php local/wp-cli.phar --allow-root --path=local/site eval-file tools/import/import.php [step ...]
  *
- * Steps: structure redirects product articles pages policies repair  (default: all)
+ * Steps: structure redirects product articles pages policies collections repair snapshots lastmod  (default: all)
  */
 
 if ( ! defined( 'WP_CLI' ) ) {
@@ -16,6 +16,9 @@ if ( ! defined( 'WP_CLI' ) ) {
 require_once ABSPATH . 'wp-admin/includes/media.php';
 require_once ABSPATH . 'wp-admin/includes/file.php';
 require_once ABSPATH . 'wp-admin/includes/image.php';
+
+// Shopify's file store for this shop (shop id 71267647603).
+const PHLOOP_SHOPIFY_FILES = 'https://cdn.shopify.com/s/files/1/0712/6764/7603/';
 
 function phloop_data( $name ) {
 	// eval-file runs this file inside a function, so no globals: the root comes from run.sh.
@@ -36,6 +39,9 @@ function phloop_original_src( $src ) {
 		$src = 'https:' . $src;
 	}
 	$src = preg_replace( '/\?.*$/', '', $src );
+	// Shopify's storefront CDN path on our own domain; the same files live on
+	// cdn.shopify.com, which avoids loading the live store while importing.
+	$src = preg_replace( '#^https?://(?:www\.)?phloop\.com/cdn/shop/(files|articles|products|collections)/#', PHLOOP_SHOPIFY_FILES . '$1/', $src );
 	// Shopify size suffixes like _600x or _1200x630_crop_center before the extension.
 	return preg_replace( '/_(\d+x\d*|\d*x\d+)(_crop_[a-z]+)?(?=\.[a-z]+$)/i', '', $src );
 }
@@ -57,7 +63,14 @@ function phloop_media( $src, $alt = '', $parent = 0 ) {
 	if ( $existing ) {
 		$id = (int) $existing[0];
 	} else {
-		$id = media_sideload_image( $src, $parent, null, 'id' );
+		if ( preg_match( '/\.svg$/i', $src ) ) {
+			// media_sideload_image() only takes raster images; our own logos are SVG.
+			add_filter( 'upload_mimes', fn( $m ) => $m + array( 'svg' => 'image/svg+xml' ) );
+			$tmp = download_url( $src );
+			$id  = is_wp_error( $tmp ) ? $tmp : media_handle_sideload( array( 'name' => basename( $src ), 'tmp_name' => $tmp ), $parent, null, array( 'test_form' => false, 'test_type' => false ) );
+		} else {
+			$id = media_sideload_image( $src, $parent, null, 'id' );
+		}
 		if ( is_wp_error( $id ) ) {
 			WP_CLI::warning( "image failed: $src (" . $id->get_error_message() . ')' );
 			return 0;
@@ -68,6 +81,48 @@ function phloop_media( $src, $alt = '', $parent = 0 ) {
 		update_post_meta( $id, '_wp_attachment_image_alt', $alt );
 	}
 	return $id;
+}
+
+/**
+ * Point Shopify-hosted URLs inside markup (or a JSON string) at this site:
+ * media is copied into the library, theme assets map to the theme folder.
+ * Root-relative by default so the content moves between hosts unchanged;
+ * $absolute writes https://www.phloop.com/... for JSON-LD, which the theme
+ * swaps for the running site's address at render time.
+ */
+function phloop_localize( $html, $parent = 0, $absolute = false ) {
+	$prefix = $absolute ? 'https://www.phloop.com' : '';
+	$html   = preg_replace_callback(
+		'#(?:https?:)?//(?:www\.)?phloop\.com/cdn/shop/t/\d+/assets/([^?"\'\s)]+?)(?:_(?:\d+x\d*|x\d+))?(\.[a-z0-9]+)(?:\?[^"\'\s)]*)?(?=["\'\s)])#i',
+		fn( $m ) => $prefix . '/wp-content/themes/phloop/assets/' . $m[1] . $m[2],
+		$html
+	);
+	return preg_replace_callback(
+		'#(?:https?:)?//(?:(?:www\.)?phloop\.com/cdn/shop|cdn\.shopify\.com/s/files/1/0712/6764/7603)/(?:files|articles|products|collections)/[^"\'\s)]+#i',
+		function ( $m ) use ( $parent, $prefix ) {
+			$url = html_entity_decode( $m[0] );
+			$id  = phloop_media( $url, '', $parent );
+			if ( ! $id ) {
+				return $m[0];
+			}
+			$size = 'full';
+			if ( preg_match( '/[?&]width=(\d+)/', $url, $w ) ) {
+				$w    = (int) $w[1];
+				$size = $w <= 300 ? 'medium' : ( $w <= 768 ? 'medium_large' : ( $w <= 1024 ? 'large' : 'full' ) );
+			}
+			$src = wp_get_attachment_image_url( $id, $size ) ?: wp_get_attachment_url( $id );
+			return $prefix . wp_make_link_relative( $src );
+		},
+		$html
+	);
+}
+
+/** Head data captured from the live page: canonical, robots, og:image, JSON-LD. */
+function phloop_import_head( $id, $row ) {
+	update_post_meta( $id, '_phloop_robots', $row['robots'] ?? '' );
+	update_post_meta( $id, '_phloop_og_image', phloop_localize( $row['og_image'] ?? '', $id, true ) );
+	$ld = $row['json_ld'] ?? array();
+	update_post_meta( $id, '_phloop_json_ld', $ld ? wp_slash( phloop_localize( wp_json_encode( $ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), $id, true ) ) : '' );
 }
 
 /** Find or create a page at a path like "pages/faq"; returns its id. */
@@ -95,10 +150,10 @@ function phloop_page( $path, $title, $args = array() ) {
 }
 
 function phloop_seo( $id, $row ) {
-	// Shopify <title> carries the " | PHLOOP"-style suffix the theme adds; store the bare title.
-	$title = preg_replace( '/\s*[|–-]\s*PHLOOP\s*$/u', '', $row['seo_title'] ?? '' );
-	update_post_meta( $id, '_phloop_seo_title', $title );
+	// The full <title> exactly as the live page renders it, suffix included.
+	update_post_meta( $id, '_phloop_seo_title', $row['seo_title'] ?? '' );
 	update_post_meta( $id, '_phloop_seo_description', $row['seo_description'] ?? '' );
+	phloop_import_head( $id, $row );
 }
 
 /** Shopify ISO time to the local/GMT pair WordPress stores. */
@@ -159,7 +214,7 @@ function phloop_step_product() {
 		}
 		$product->set_name( $p['title'] );
 		$product->set_slug( $p['handle'] );
-		$product->set_description( $p['body_html'] );
+		$product->set_description( phloop_localize( $p['body_html'] ) );
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
 
@@ -234,7 +289,8 @@ function phloop_step_product() {
 }
 
 function phloop_step_articles() {
-	$n = 0;
+	$n        = 0;
+	$excerpts = (array) phloop_data( 'excerpts' ); // Shopify article summaries (Admin API, read-only)
 	foreach ( (array) phloop_data( 'articles' ) as $a ) {
 		$existing = get_page_by_path( $a['handle'], OBJECT, 'post' );
 		$data     = array_merge( array(
@@ -243,7 +299,7 @@ function phloop_step_articles() {
 			'post_name'    => $a['handle'],
 			'post_title'   => $a['title'],
 			'post_content' => $a['body_html'],
-			'post_excerpt' => $a['excerpt'] ?? '',
+			'post_excerpt' => $excerpts[ $a['handle'] ] ?? ( $a['excerpt'] ?? '' ),
 			'post_author'  => phloop_author( $a['author'] ?? '' ),
 		), phloop_dates( $a['published_at'] ?? '' ) );
 		if ( $existing ) {
@@ -254,6 +310,7 @@ function phloop_step_articles() {
 			WP_CLI::warning( "{$a['handle']}: " . $id->get_error_message() );
 			continue;
 		}
+		wp_update_post( wp_slash( array( 'ID' => $id, 'post_content' => phloop_localize( $a['body_html'], $id ) ) ) );
 		wp_set_post_tags( $id, $a['tags'] ?? array(), false );
 		if ( ! empty( $a['image']['src'] ) ) {
 			$aid = phloop_media( $a['image']['src'], $a['image']['alt'] ?? '', $id );
@@ -262,6 +319,10 @@ function phloop_step_articles() {
 			}
 		}
 		phloop_seo( $id, $a );
+		$minutes = (array) phloop_data( 'read_minutes' ); // "N min read" from the live blog listing
+		if ( isset( $minutes[ $a['handle'] ] ) ) {
+			update_post_meta( $id, '_phloop_read_minutes', (int) $minutes[ $a['handle'] ] );
+		}
 		update_post_meta( $id, '_phloop_summary', $a['summary_points'] ?? array() );
 		foreach ( array( 'heading', 'heading_accent', 'text' ) as $k ) {
 			update_post_meta( $id, "_phloop_cta_$k", $a['cta'][ $k ] ?? '' );
@@ -298,12 +359,8 @@ function phloop_author( $name ) {
 function phloop_step_pages() {
 	$n = 0;
 	foreach ( (array) phloop_data( 'pages' ) as $row ) {
-		if ( preg_match( '#-screen-repair-cost$#', $row['handle'] ) ) {
-			continue; // built from repair data by the repair step
-		}
 		$id = phloop_page( ltrim( $row['path'], '/' ), $row['h1'] ?: ucwords( str_replace( '-', ' ', $row['handle'] ) ), array(
-			'post_content'  => $row['main_html'],
-			'page_template' => 'templates/shopify-markup.php',
+			'post_content'  => phloop_localize( $row['main_html'] ),
 		) );
 		phloop_seo( $id, $row );
 		$n++;
@@ -311,8 +368,7 @@ function phloop_step_pages() {
 	$home = phloop_data( 'home' );
 	if ( $home ) {
 		$id = phloop_page( 'home', 'Home', array(
-			'post_content'  => $home['main_html'],
-			'page_template' => 'templates/shopify-markup.php',
+			'post_content'  => phloop_localize( $home['main_html'] ),
 		) );
 		phloop_seo( $id, $home );
 	}
@@ -322,12 +378,119 @@ function phloop_step_pages() {
 function phloop_step_policies() {
 	foreach ( (array) phloop_data( 'policies' ) as $row ) {
 		$id = phloop_page( ltrim( $row['path'], '/' ), $row['h1'] ?: ucwords( str_replace( '-', ' ', $row['handle'] ) ), array(
-			'post_content'  => $row['main_html'],
-			'page_template' => 'templates/shopify-markup.php',
+			'post_content'  => phloop_localize( $row['main_html'] ),
 		) );
 		phloop_seo( $id, $row );
 	}
 	WP_CLI::success( 'policies' );
+}
+
+/** Collections become WooCommerce product categories (except "all", which is the shop page). */
+function phloop_step_collections() {
+	$product = get_page_by_path( 'phloop-bracelet-phone-holder', OBJECT, 'product' );
+	foreach ( (array) phloop_data( 'collections' ) as $c ) {
+		if ( 'all' === $c['handle'] ) {
+			continue;
+		}
+		$term = get_term_by( 'slug', $c['handle'], 'product_cat' );
+		$tid  = $term ? $term->term_id : wp_insert_term( $c['h1'] ?: $c['handle'], 'product_cat', array( 'slug' => $c['handle'] ) )['term_id'];
+		if ( $product ) {
+			wp_set_object_terms( $product->ID, array( (int) $tid ), 'product_cat', true );
+		}
+		update_term_meta( $tid, '_phloop_seo_title', $c['seo_title'] ?? '' );
+		update_term_meta( $tid, '_phloop_seo_description', $c['seo_description'] ?? '' );
+	}
+	WP_CLI::success( 'collections' );
+}
+
+/** The WordPress post id (or product category term) behind a Shopify path. */
+function phloop_object_for_path( $path ) {
+	$slug = basename( $path );
+	if ( '/' === $path ) {
+		return array( (int) get_option( 'page_on_front' ), null );
+	}
+	if ( str_starts_with( $path, '/products/' ) ) {
+		return array( (int) ( get_page_by_path( $slug, OBJECT, 'product' )->ID ?? 0 ), null );
+	}
+	if ( str_starts_with( $path, '/blogs/drops/' ) ) {
+		return array( (int) ( get_page_by_path( $slug, OBJECT, 'post' )->ID ?? 0 ), null );
+	}
+	if ( '/blogs/drops' === $path ) {
+		return array( (int) get_option( 'page_for_posts' ), null );
+	}
+	if ( '/collections/all' === $path ) {
+		return array( (int) wc_get_page_id( 'shop' ), null );
+	}
+	if ( str_starts_with( $path, '/collections/' ) ) {
+		return array( 0, get_term_by( 'slug', $slug, 'product_cat' ) ?: null );
+	}
+	return array( (int) ( get_page_by_path( ltrim( $path, '/' ) )->ID ?? 0 ), null );
+}
+
+/** Last-modified dates from the live sitemaps, so launch does not mark every page as changed. */
+function phloop_step_lastmod() {
+	global $wpdb;
+	$n = 0;
+	foreach ( (array) phloop_data( 'lastmod' ) as $path => $iso ) {
+		list( $id, $term ) = phloop_object_for_path( $path );
+		if ( $term ) {
+			update_term_meta( $term->term_id, '_phloop_lastmod', $iso ); // terms have no modified date
+			$n++;
+			continue;
+		}
+		if ( ! $id ) {
+			continue;
+		}
+		$ts = strtotime( $iso );
+		$wpdb->update( $wpdb->posts, array(
+			'post_modified'     => wp_date( 'Y-m-d H:i:s', $ts ),
+			'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $ts ),
+		), array( 'ID' => $id ) );
+		update_post_meta( $id, '_phloop_imported_gmt', gmdate( 'Y-m-d H:i:s', $ts ) ); // later edits recompute derived values
+		clean_post_cache( $id );
+		$n++;
+	}
+	WP_CLI::success( "$n last-modified dates" );
+}
+
+/**
+ * The rendered live <main> of every page (data/snapshots.json). Pages,
+ * policies and home keep it as their content; posts, the product and
+ * collections keep it as a baseline layer the theme shows until their PHP
+ * template is switched on.
+ */
+function phloop_step_snapshots() {
+	$snaps = (array) phloop_data( 'snapshots' );
+	$n     = 0;
+	foreach ( $snaps as $path => $row ) {
+		list( $id, $term ) = phloop_object_for_path( $path );
+		if ( $term ) {
+			update_term_meta( $term->term_id, '_phloop_snapshot', wp_slash( phloop_localize( $row['main_html'] ) ) );
+			update_term_meta( $term->term_id, '_phloop_json_ld', wp_slash( phloop_localize( wp_json_encode( $row['json_ld'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 0, true ) ) );
+			update_term_meta( $term->term_id, '_phloop_robots', $row['robots'] ?? '' );
+			$n++;
+			continue;
+		}
+		if ( ! $id ) {
+			WP_CLI::warning( "no WordPress object for $path" );
+			continue;
+		}
+		if ( isset( $row['raw'] ) ) {
+			wp_update_post( wp_slash( array( 'ID' => $id, 'post_content' => $row['raw'] ) ) );
+			update_post_meta( $id, '_phloop_raw', 1 );
+			$n++;
+			continue;
+		}
+		$html = phloop_localize( $row['main_html'], $id );
+		if ( in_array( get_post_type( $id ), array( 'page' ), true ) && (int) wc_get_page_id( 'shop' ) !== $id ) {
+			wp_update_post( wp_slash( array( 'ID' => $id, 'post_content' => $html ) ) );
+		} else {
+			update_post_meta( $id, '_phloop_snapshot', wp_slash( $html ) );
+		}
+		phloop_seo( $id, $row );
+		$n++;
+	}
+	WP_CLI::success( "$n snapshots" );
 }
 
 function phloop_step_repair() {
@@ -335,9 +498,8 @@ function phloop_step_repair() {
 	$models = (array) phloop_data( 'repair_models' );
 	update_option( 'phloop_repair_brands', $brands, false );
 	foreach ( $brands as $b ) {
-		$id = phloop_page( ltrim( $b['path'], '/' ), $b['h1'], array( 'page_template' => 'templates/repair-brand.php' ) );
+		$id = phloop_page( ltrim( $b['path'], '/' ), $b['h1'] );
 		update_post_meta( $id, '_repair_brand_slug', $b['slug'] );
-		phloop_seo( $id, $b );
 	}
 	$order = 0;
 	foreach ( $models as $m ) {
@@ -368,7 +530,7 @@ function phloop_step_repair() {
 
 /* ---------------------------------------------------------------- run */
 
-$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'repair' );
+$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'collections', 'repair', 'snapshots', 'lastmod' );
 foreach ( $steps as $step ) {
 	$fn = "phloop_step_$step";
 	if ( ! function_exists( $fn ) ) {

@@ -56,6 +56,16 @@ function phloop_variation_from_shopify_id( $shopify_id ) {
 	return $ids ? (int) $ids[0] : 0;
 }
 
+/**
+ * The id the storefront shows for a WooCommerce variation: its Shopify variant
+ * id when it came from Shopify, so ?variant= links, the PHLOOP_MRP map and
+ * analytics keep the ids they had. New variations fall back to their own id.
+ */
+function phloop_public_variant_id( $wc_id ) {
+	$shopify = get_post_meta( $wc_id, '_shopify_variant_id', true );
+	return $shopify ? (int) $shopify : (int) $wc_id;
+}
+
 /** The parent pages /pages and /policies, and /blogs, are not pages on Shopify. */
 add_action( 'template_redirect', function () {
 	if ( is_page( array( 'pages', 'policies', 'blogs', 'collections' ) ) && ! get_post()->post_parent ) {
