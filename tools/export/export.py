@@ -15,7 +15,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 
 from bs4 import BeautifulSoup
 
@@ -25,7 +24,6 @@ DATA = ROOT / "data"
 RAW = ROOT / "export" / "raw"
 UA = "phloop-migration-export/1.0"
 POLICIES = ["privacy-policy", "refund-policy", "shipping-policy", "terms-of-service"]
-ATOM = "{http://www.w3.org/2005/Atom}"
 
 
 def fetch(url, binary=False, tries=12):
@@ -103,20 +101,30 @@ def kind(path):
     return "other"
 
 
-def export_articles():
-    entries, n = [], 1
-    while True:
-        feed = ET.fromstring(fetch(f"{BASE}/blogs/drops.atom?page={n}"))
-        batch = feed.findall(f"{ATOM}entry")
-        if not batch:
-            break
-        entries += batch
-        n += 1
+def ld_find(blocks, typ):
+    """First JSON-LD object of the given @type, searching @graph lists too."""
+    stack = list(blocks)
+    while stack:
+        b = stack.pop(0)
+        if isinstance(b, list):
+            stack += b
+        elif isinstance(b, dict):
+            t = b.get("@type")
+            if t == typ or (isinstance(t, list) and typ in t):
+                return b
+            stack += [v for v in b.values() if isinstance(v, (list, dict))]
+    return {}
+
+
+def export_articles(paths):
+    """One record per blog post, read from its rendered page. (The Atom feed
+    only ever returns the newest 30 posts, so it can't be used for all of them.)"""
     out = []
-    for e in entries:
-        url = e.find(f"{ATOM}link").get("href")
-        path = url[len(BASE):]
+    for path in paths:
         s = page(path)
+        meta = head_meta(s)
+        post = ld_find(meta["json_ld"], "BlogPosting")
+        body = s.select_one(".phart__body")
         hero = s.select_one(".phart__hero-img img") or s.select_one(".phart__hero-img")
         asum = s.select_one(".asum")
         cta = None
@@ -127,17 +135,18 @@ def export_articles():
             heading = text(h3).replace(accent, "").strip() if em else text(h3)
             p = h3.find_next_sibling("p")
             cta = {"heading": heading, "heading_accent": accent, "text": text(p)}
-        summ = (e.findtext(f"{ATOM}summary") or "")
-        summ = re.sub(r'<p><a class="read-more".*?</p>', "", summ, flags=re.S).strip()
+        author = post.get("author") or {}
+        if isinstance(author, list):
+            author = author[0] if author else {}
         out.append({
             "handle": path.rsplit("/", 1)[-1],
             "path": path,
-            "title": e.findtext(f"{ATOM}title"),
-            "author": e.findtext(f"{ATOM}author/{ATOM}name"),
-            "published_at": e.findtext(f"{ATOM}published"),
-            "updated_at": e.findtext(f"{ATOM}updated"),
-            "excerpt_html": summ,
-            "body_html": e.findtext(f"{ATOM}content") or "",
+            "title": text(s.select_one(".phart__title") or s.find("h1")),
+            "author": author.get("name", "") if isinstance(author, dict) else str(author),
+            "published_at": post.get("datePublished", ""),
+            "updated_at": post.get("dateModified", ""),
+            "excerpt": text(asum.select_one(".asum__excerpt")) if asum and asum.select_one(".asum__excerpt") else "",
+            "body_html": body.decode_contents().strip() if body else "",
             "tags": [text(t) for t in s.select(".phart__tag")],
             "image": {
                 "src": (hero.get("src") if hero and hero.name == "img" else "") or "",
@@ -145,7 +154,7 @@ def export_articles():
             },
             "summary_points": [text(li) for li in asum.select(".asum__list li")] if asum else [],
             "cta": cta,
-            **head_meta(s),
+            **meta,
         })
     return out
 
@@ -208,7 +217,7 @@ def main():
     (DATA / "urls.json").write_text(json.dumps(index, indent=1))
     print("urls", len(index))
 
-    arts = export_articles()
+    arts = export_articles([u["path"] for u in index if u["type"] == "article"])
     (DATA / "articles.json").write_text(json.dumps(arts, indent=1, ensure_ascii=False))
     print("articles", len(arts))
 
