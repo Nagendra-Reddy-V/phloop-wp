@@ -23,7 +23,19 @@ foreach ( array( 'bacs', 'cheque' ) as $g ) {
 	$s['enabled'] = 'no';
 	update_option( "woocommerce_{$g}_settings", $s );
 }
-WP_CLI::log( 'Payments: cash on delivery, bank transfer and cheque off. Razorpay shows once its keys are saved.' );
+// Razorpay: everything except the keys, which the owner enters in
+// WooCommerce > Settings > Payments > Razorpay (test keys on staging, live keys at launch).
+$rzp = array_merge( (array) get_option( 'woocommerce_razorpay_settings', array() ), array(
+	'enabled'               => 'yes',
+	'title'                 => 'UPI, Cards, NetBanking',
+	'description'           => 'Pay securely via UPI, Credit/Debit Card, or Internet Banking through Razorpay.',
+	'payment_action'        => 'capture',
+	'order_success_message' => 'Thank you for shopping with PHLOOP. Your payment was successful and your order is confirmed. We will dispatch it soon.',
+	'enable_1cc_debug_mode' => 'no',
+	'route_enable'          => 'no',
+) );
+update_option( 'woocommerce_razorpay_settings', $rzp );
+WP_CLI::log( 'Payments: cash on delivery, bank transfer and cheque off. Razorpay on (shows at checkout once its keys are saved).' );
 
 /* Stock, as Shopify: tracked per variant, deny when out of stock. */
 update_option( 'woocommerce_manage_stock', 'yes' );
