@@ -143,11 +143,44 @@ function phloop_301( $path, $keep_query = true ) {
 }
 
 /**
+ * As Shopify does (owner decision: canonical, not a redirect), these are served
+ * as the page itself, and the page's canonical names the original URL:
+ *  - /collections/{c}/products/{handle}  -> the product at /products/{handle} (keeps ?variant=)
+ *  - uppercase paths                     -> the lowercase page (Shopify's routing ignores case)
+ * The request path is rewritten before WordPress parses it; phloop_canonical()
+ * builds the canonical from the page object, so it is always the original URL.
+ */
+function phloop_internal_path( $path ) {
+	if ( preg_match( '#^/(?:wp-|cdn/|wc-api|\?)#', $path ) || preg_match( '#\.(?:jpe?g|png|gif|webp|avif|svg|ico|css|js|json|woff2?|pdf|xml|txt|md|atom|mp3|mp4)$#i', $path ) ) {
+		return $path;
+	}
+	if ( preg_match( '#^/collections/[^/]+/products/([^/]+?)/?$#i', $path, $m ) ) {
+		return '/products/' . strtolower( $m[1] );
+	}
+	return preg_match( '/[A-Z]/', rawurldecode( $path ) ) ? strtolower( $path ) : $path;
+}
+
+if ( ! is_admin() && ! wp_doing_ajax() && isset( $_SERVER['REQUEST_URI'] ) ) {
+	$phloop_uri  = (string) $_SERVER['REQUEST_URI'];
+	$phloop_cut  = strcspn( $phloop_uri, '?#' );
+	$phloop_from = substr( $phloop_uri, 0, $phloop_cut );
+	$phloop_to   = phloop_internal_path( $phloop_from );
+	if ( $phloop_to !== $phloop_from ) {
+		$_SERVER['PHLOOP_REQUESTED_PATH'] = $phloop_from;
+		$_SERVER['REQUEST_URI']           = $phloop_to . substr( $phloop_uri, $phloop_cut );
+		// Some servers (PHP's built-in one, some CGI setups) also pass the path
+		// as PATH_INFO, which WordPress matches first.
+		foreach ( array( 'PATH_INFO', 'ORIG_PATH_INFO' ) as $phloop_k ) {
+			if ( isset( $_SERVER[ $phloop_k ] ) && rawurldecode( $_SERVER[ $phloop_k ] ) === rawurldecode( $phloop_from ) ) {
+				$_SERVER[ $phloop_k ] = rawurldecode( $phloop_to );
+			}
+		}
+	}
+	unset( $phloop_uri, $phloop_cut, $phloop_from, $phloop_to );
+}
+
+/**
  * Before WordPress parses the request:
- *  - /collections/{c}/products/{handle}: Shopify serves the product there with a canonical
- *    to /products/{handle}; one URL is better than two, so 301 (keeps ?variant=).
- *  - Uppercase paths: Shopify handles are lowercase and its routing ignores case;
- *    WordPress would 404 some and serve others as duplicates, so 301 to lowercase.
  *  - /account/login, /register, ...: Shopify customer URLs, to the WooCommerce account pages.
  *  - /cdn/shop/...: Shopify's on-domain CDN. Google Images and old links know these URLs;
  *    after the domain moves they would 404, so send them to the same file here.
@@ -159,12 +192,6 @@ add_action( 'parse_request', function () {
 	$path = (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH );
 	if ( '' === $path || str_starts_with( $path, '/wp-' ) ) {
 		return;
-	}
-	if ( preg_match( '#^/collections/[^/]+/products/([^/]+?)/?$#i', $path, $m ) ) {
-		phloop_301( '/products/' . strtolower( $m[1] ) );
-	}
-	if ( preg_match( '/[A-Z]/', rawurldecode( $path ) ) && ! preg_match( '#\.(?:jpe?g|png|gif|webp|svg|css|js|woff2?|pdf|xml|txt|md)$#i', $path ) ) {
-		phloop_301( strtolower( rawurldecode( $path ) ) );
 	}
 	$account = array( 'login' => '', 'register' => '', 'recover' => 'lost-password', 'addresses' => 'edit-address', 'logout' => 'customer-logout' );
 	if ( preg_match( '#^/account/(login|register|recover|addresses|logout)/?$#', $path, $m ) ) {

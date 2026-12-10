@@ -40,6 +40,8 @@ def rewrite(html):
     html = html.replace('href="https://www.phloop.com/', 'href="/')
     # Shopify's sign-in page is /account/login; WooCommerce signs in at /account.
     html = html.replace('href="/account/login"', 'href="/account"')
+    # Owner decision: no platform names in the site's text.
+    html = html.replace("with our e-commerce platform (Shopify), payment processors", "with our hosting provider, payment processors")
     return html
 
 

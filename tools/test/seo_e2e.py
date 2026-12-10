@@ -240,9 +240,10 @@ def check_variants():
     # trailing slash, case, /index
     for p in (prod, "/pages/faq", "/blogs/drops", art, "/collections/all", "/policies/refund-policy"):
         expect(p + "/", status=301, location=p)
-        expect(p.upper(), status=301, location=p)
-    expect("/Pages/Faq", status=301, location="/pages/faq")
-    expect("/blogs/drops/tagged/CEIR", status=301, location="/blogs/drops/tagged/ceir")
+        # owner decision: as on Shopify, any case is served, with the lowercase canonical
+        expect(p.upper(), status=200, canonical=p, noindex=False)
+    expect("/Pages/Faq", status=200, canonical="/pages/faq", noindex=False)
+    expect("/blogs/drops/tagged/CEIR", status=200, canonical="/blogs/drops/tagged/ceir", noindex=True)
     for p in ("/index", prod + "/index", "/pages/faq/index"):
         expect(p, status=(301, 404), gone_ok=True)
     # Shopify variant links
@@ -250,8 +251,8 @@ def check_variants():
         expect(f"{prod}?variant={vid}", status=200, canonical=prod, noindex=False)
     # collection-scoped product URLs (Shopify serves them with a canonical to /products/...)
     for c in ("/collections/all", "/collections/bracelet-phone-holder"):
-        expect(f"{c}{prod}", status=301, location=prod)
-        expect(f"{c}{prod}?variant=45138237423731", status=301, location=f"{prod}?variant=45138237423731")
+        expect(f"{c}{prod}", status=200, canonical=prod, noindex=False)
+        expect(f"{c}{prod}?variant=45138237423731", status=200, canonical=prod, noindex=False)
     # product JSON endpoints (not HTML, must not be indexable)
     for ext in (".json", ".js"):
         expect(prod + ext, status=200, noindex=True, ctype="application/json")
@@ -261,7 +262,8 @@ def check_variants():
     expect("/blogs/drops?page=2", status=200, canonical="/blogs/drops?page=2", noindex=False)
     expect("/blogs/drops/page/2", status=301, location="/blogs/drops?page=2")
     expect("/blogs/drops?page=999", status=(200, 404), gone_ok=True)
-    expect("/blogs/drops/tagged/anti-theft", status=200, canonical="/blogs/drops/tagged/anti-theft", noindex=False)
+    # owner decision: tag pages are noindex, follow
+    expect("/blogs/drops/tagged/anti-theft", status=200, canonical="/blogs/drops/tagged/anti-theft", noindex=True)
     expect("/blogs/drops/tagged/anti-theft/page/2", status=(301, 404), gone_ok=True)
     expect("/blogs/drops/tagged/anti-theft+ceir", status=(200, 404), gone_ok=True)
     # live cache has /tagged/phone-theft, a tag no article carries (Shopify showed the unfiltered blog)

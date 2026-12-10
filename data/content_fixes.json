@@ -1,0 +1,88 @@
+{
+  "_note": "Owner-approved text changes applied on top of the Shopify export (importer step: fixes). Each rule: find (literal, or regex when \"regex\": true) and replace; \"only\" limits a rule to these page/post slugs.",
+  "rules": [
+    {
+      "why": "Prices in rupees as ₹ everywhere (FAQ text and FAQ schema used 'Rs 499')",
+      "regex": true,
+      "find": "/\\bRs\\.? ?(\\d[\\d,]*)\\b/",
+      "replace": "rupee"
+    },
+    {
+      "why": "Prices in the AI summary file as ₹",
+      "only": [
+        "llms"
+      ],
+      "regex": true,
+      "find": "/\\bINR (\\d[\\d,]*)\\b/",
+      "replace": "rupee"
+    },
+    {
+      "why": "Brand label was HTML-escaped twice on the live page; the table search matches on it",
+      "find": "Xiaomi &amp;amp; Redmi",
+      "replace": "Xiaomi &amp; Redmi"
+    },
+    {
+      "why": "No platform names in the AI facts file",
+      "only": [
+        "llms-full"
+      ],
+      "regex": true,
+      "find": "/^[ \\t]*ECommerceBackend:[^\\n]*\\n/m",
+      "replace": ""
+    },
+    {
+      "why": "Dead call to a platform analytics object that does not exist here (the dataLayer push after it stays)",
+      "find": "try { if (window.Shopify && Shopify.analytics && Shopify.analytics.publish) Shopify.analytics.publish('phloop_box_click', data); } catch (err) {}\n      ",
+      "replace": ""
+    },
+    {
+      "why": "Source comment on the repair-brand pages named the old platform",
+      "find": "the form itself is a plain Shopify product form",
+      "replace": "the form itself is a plain product form"
+    },
+    {
+      "why": "Privacy policy: the store no longer runs on Shopify",
+      "only": [
+        "privacy-policy"
+      ],
+      "find": " PHLOOP is powered by Shopify, which enables us to provide the Services to you.",
+      "replace": ""
+    },
+    {
+      "only": [
+        "privacy-policy"
+      ],
+      "find": "<li>With Shopify, vendors and other third parties who perform services on our behalf (e.g. IT management,",
+      "replace": "<li>With vendors and other third parties who perform services on our behalf (e.g. website hosting, IT management,"
+    },
+    {
+      "only": [
+        "privacy-policy"
+      ],
+      "find": "For example, we use Shopify to support personalized advertising with third-party services based on your online activity with different merchants and websites.",
+      "replace": "For example, we may work with advertising and analytics partners to show you relevant advertising based on your activity on the Services and on other websites."
+    },
+    {
+      "only": [
+        "privacy-policy"
+      ],
+      "regex": true,
+      "find": "#<h2>Relationship with Shopify</h2>\\s*<p>.*?</p>#s",
+      "replace": "<h2>Hosting and Payment Providers</h2>\n<p>Our website and store are hosted by Hostinger, which stores and processes the information you submit to the Services on our behalf. Online payments are processed by Razorpay: you enter your card, UPI or bank details with Razorpay, and we do not store your full card or bank account details. These providers process personal information only to provide their services to us, under their own privacy and security terms, and may process it in countries other than where you reside.</p>"
+    },
+    {
+      "only": [
+        "privacy-policy"
+      ],
+      "find": " To learn more about how Shopify uses your personal information and any rights you may have, including rights related to data processed by Shopify, you can visit https://privacy.shopify.com/en.",
+      "replace": ""
+    },
+    {
+      "only": [
+        "privacy-policy"
+      ],
+      "find": "Last updated: August 18, 2026",
+      "replace": "Last updated: December 10, 2026"
+    }
+  ]
+}

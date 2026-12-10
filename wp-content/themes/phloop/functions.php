@@ -191,6 +191,10 @@ function phloop_head() {
 	$robots = phloop_meta( '_phloop_robots' ) ?: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 	if ( is_search() || ( function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() ) ) ) {
 		$robots = 'noindex, nofollow';
+	} elseif ( is_tag() ) {
+		// Owner decision: blog tag pages stay out of search results; their
+		// links are still followed to the articles.
+		$robots = 'noindex, follow';
 	}
 	$e = 'esc_attr';
 	?>
@@ -351,7 +355,7 @@ add_action( 'after_setup_theme', function () {
 
 /** Block and WooCommerce CSS only where WooCommerce renders its own markup. */
 add_action( 'wp_enqueue_scripts', function () {
-	$woo_page = function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() );
+	$woo_page = function_exists( 'is_cart' ) && ( is_checkout() || is_account_page() ); // the cart is the theme's own page
 	foreach ( array( 'wp-block-library', 'wp-block-library-theme', 'classic-theme-styles', 'global-styles' ) as $h ) {
 		if ( ! $woo_page ) {
 			wp_dequeue_style( $h );
@@ -364,6 +368,14 @@ add_action( 'wp_enqueue_scripts', function () {
 		foreach ( array( 'wc-cart-fragments', 'woocommerce', 'wc-add-to-cart', 'sourcebuster-js', 'wc-order-attribution' ) as $h ) {
 			wp_dequeue_script( $h );
 		}
+	}
+	if ( function_exists( 'is_cart' ) && is_cart() ) {
+		// parts/cart.php brings its own script (the live one); WooCommerce's
+		// classic cart scripts have no markup to act on.
+		foreach ( array( 'wc-cart', 'wc-country-select', 'wc-address-i18n', 'selectWoo', 'wc-jquery-blockui', 'jquery-blockui', 'wc-js-cookie', 'js-cookie', 'jquery' ) as $h ) {
+			wp_dequeue_script( $h );
+		}
+		wp_dequeue_style( 'select2' );
 	}
 	wp_enqueue_script( 'phloop-theme', phloop_asset( 'theme.js' ), array(), null, array( 'in_footer' => true, 'strategy' => 'defer' ) );
 }, 100 );
@@ -589,13 +601,69 @@ foreach ( array( 'seo-extra', 'commerce', 'frontend', 'hardening', 'performance'
 /*
  * Block-editor global styles (theme.json presets) are printed by their own
  * hooks, not as an ordinary enqueued style, so the dequeue above misses them.
- * Only WooCommerce's block-based cart, checkout and account pages use them.
+ * Only WooCommerce's block-based checkout and account pages use them (the
+ * cart page is the live theme's own, parts/cart.php).
  */
 add_action( 'wp_enqueue_scripts', function () {
-	if ( function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() ) ) {
+	if ( function_exists( 'is_cart' ) && ( is_checkout() || is_account_page() ) ) {
 		return;
 	}
 	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_global_styles' );
 	remove_action( 'wp_footer', 'wp_enqueue_global_styles', 1 );
 	remove_action( 'wp_body_open', 'wp_global_styles_render_svg_filters' );
 }, 1 );
+
+/* ------------------------------------------------- no platform names */
+
+/**
+ * The stored live markup still carries the old platform's section wrappers
+ * (shopify-section, shopify-policy) and a few source comments that name it.
+ * Owner decision: the site does not mention it, in text or in source. The
+ * renames are applied to the whole page, so markup, inline CSS and inline
+ * scripts change together.
+ */
+function phloop_unbrand_html( $html ) {
+	if ( false === stripos( $html, 'shopify' ) ) {
+		return $html;
+	}
+	$html = str_replace( array( 'shopify-section', 'shopify-policy' ), array( 'phloop-section', 'phloop-policy' ), $html );
+	if ( false === stripos( $html, 'shopify' ) ) {
+		return $html;
+	}
+	// Simple lazy patterns only: a pattern that can backtrack hits PCRE's limit on
+	// large pages (checkout), and a failed preg_* returns null - never blank a page.
+	$drop = function ( $m ) {
+		return false === stripos( $m[0], 'shopify' ) ? $m[0] : '';
+	};
+	$steps = array(
+		// HTML comments
+		function ( $h ) use ( $drop ) {
+			return preg_replace_callback( '/<!--.*?-->/s', $drop, $h );
+		},
+		// CSS comments, inside <style> blocks only (in scripts "/*" can be part of code)
+		function ( $h ) use ( $drop ) {
+			return preg_replace_callback( '#(<style\b[^>]*>)(.*?)(</style>)#is', function ( $m ) use ( $drop ) {
+				$css = preg_replace_callback( '#/\*.*?\*/#s', $drop, $m[2] );
+				return $m[1] . ( null === $css ? $m[2] : $css ) . $m[3];
+			}, $h );
+		},
+		// whole-line JS comments
+		function ( $h ) {
+			return preg_replace( '#^[ \t]*//[^\n]*shopify[^\n]*\n#mi', '', $h );
+		},
+	);
+	foreach ( $steps as $step ) {
+		$out = $step( $html );
+		if ( is_string( $out ) ) {
+			$html = $out;
+		}
+	}
+	return $html;
+}
+
+add_action( 'template_redirect', function () {
+	if ( is_admin() || wp_doing_ajax() || is_feed() || is_robots() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return;
+	}
+	ob_start( 'phloop_unbrand_html' );
+}, 0 );

@@ -6,7 +6,7 @@
  *
  *   php local/wp-cli.phar --allow-root --path=local/site eval-file tools/import/import.php [step ...]
  *
- * Steps: structure redirects product articles pages policies collections repair snapshots lastmod cleanup  (default: all)
+ * Steps: structure redirects product articles pages policies collections repair snapshots lastmod fixes cleanup  (default: all)
  */
 
 if ( ! defined( 'WP_CLI' ) ) {
@@ -665,9 +665,77 @@ function phloop_step_cleanup() {
 	WP_CLI::success( count( $ids ) . ' import revisions removed' );
 }
 
+/**
+ * Owner-approved text changes on top of the export (data/content_fixes.json):
+ * ₹ for prices, no platform names, the rewritten privacy-policy sections.
+ * Applied to page/post content, the stored live render, SEO meta and schema,
+ * and collection renders. Dates are left alone. Re-running changes nothing.
+ */
+function phloop_fix_rupees( $n ) {
+	$int = number_format( $n, 0, '.', '' );
+	return '₹' . ( strlen( $int ) > 3 ? preg_replace( '/\B(?=(\d{2})+(?!\d))/', ',', substr( $int, 0, -3 ) ) . ',' . substr( $int, -3 ) : $int );
+}
+
+function phloop_apply_fix( $rule, $text ) {
+	if ( empty( $rule['regex'] ) ) {
+		return str_replace( $rule['find'], $rule['replace'], $text );
+	}
+	if ( 'rupee' === $rule['replace'] ) {
+		return preg_replace_callback( $rule['find'], function ( $m ) {
+			return phloop_fix_rupees( (float) str_replace( ',', '', $m[1] ) );
+		}, $text );
+	}
+	return preg_replace( $rule['find'], $rule['replace'], $text );
+}
+
+function phloop_apply_fixes( $rules, $slug, $text ) {
+	foreach ( $rules as $r ) {
+		if ( empty( $r['only'] ) || in_array( $slug, $r['only'], true ) ) {
+			$text = phloop_apply_fix( $r, $text );
+		}
+	}
+	return $text;
+}
+
+function phloop_step_fixes() {
+	global $wpdb;
+	$rules   = phloop_data( 'content_fixes' )['rules'] ?? array();
+	$keys    = array( '_phloop_snapshot', '_phloop_json_ld', '_phloop_seo_description', '_phloop_seo_title' );
+	$changed = 0;
+	$posts   = $wpdb->get_results( "SELECT ID, post_name, post_content FROM {$wpdb->posts} WHERE post_type IN ('post','page','product') AND post_status IN ('publish','private','draft')" );
+	foreach ( $posts as $p ) {
+		$new = phloop_apply_fixes( $rules, $p->post_name, $p->post_content );
+		if ( $new !== $p->post_content ) {
+			$wpdb->update( $wpdb->posts, array( 'post_content' => $new ), array( 'ID' => $p->ID ) );
+			clean_post_cache( $p->ID );
+			WP_CLI::log( "fixed content: $p->post_name" );
+			++$changed;
+		}
+		foreach ( $keys as $k ) {
+			$old = get_post_meta( $p->ID, $k, true );
+			if ( is_string( $old ) && '' !== $old && ( $val = phloop_apply_fixes( $rules, $p->post_name, $old ) ) !== $old ) {
+				update_post_meta( $p->ID, $k, wp_slash( $val ) );
+				WP_CLI::log( "fixed $k: $p->post_name" );
+				++$changed;
+			}
+		}
+	}
+	foreach ( get_terms( array( 'taxonomy' => 'product_cat', 'hide_empty' => false ) ) as $t ) {
+		foreach ( $keys as $k ) {
+			$old = get_term_meta( $t->term_id, $k, true );
+			if ( is_string( $old ) && '' !== $old && ( $val = phloop_apply_fixes( $rules, $t->slug, $old ) ) !== $old ) {
+				update_term_meta( $t->term_id, $k, wp_slash( $val ) );
+				WP_CLI::log( "fixed $k: collection $t->slug" );
+				++$changed;
+			}
+		}
+	}
+	WP_CLI::success( "$changed fields changed by " . count( $rules ) . ' content rules' );
+}
+
 /* ---------------------------------------------------------------- run */
 
-$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'collections', 'repair', 'snapshots', 'lastmod', 'cleanup' );
+$steps = $args ?: array( 'structure', 'redirects', 'product', 'articles', 'pages', 'policies', 'collections', 'repair', 'snapshots', 'lastmod', 'fixes', 'cleanup' );
 foreach ( $steps as $step ) {
 	$fn = "phloop_step_$step";
 	if ( ! function_exists( $fn ) ) {

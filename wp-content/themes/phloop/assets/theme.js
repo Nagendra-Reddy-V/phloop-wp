@@ -328,7 +328,7 @@
     });
   }
 
-  // --- Add to Cart (Shopify AJAX API) ---
+  // --- Add to Cart (AJAX cart API) ---
   function initAddToCart() {
     document.querySelectorAll('[data-add-to-cart]').forEach(function(btn) {
       btn.addEventListener('click', function(e) {
@@ -524,7 +524,7 @@
   }
 
   // A cart API response as data; an HTTP error (422 limit, 400 stale line) re-syncs
-  // the drawer from /cart.js and rejects with Shopify's description.
+  // the drawer from /cart.js and rejects with the error description.
   function cartJson(res) {
     return res.json().catch(function() { return {}; }).then(function(d) {
       if (!res.ok) {

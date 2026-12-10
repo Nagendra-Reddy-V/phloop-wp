@@ -236,7 +236,7 @@ function phloop_atom( $tag = null ) {
 
 	header( 'Content-Type: application/atom+xml; charset=utf-8' );
 	echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-	echo '<feed xml:lang="en" xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:s="http://jadedpixel.com/-/spec/shopify">' . "\n";
+	echo '<feed xml:lang="en" xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">' . "\n";
 	echo "  <id>{$x( $self )}</id>\n";
 	echo "  <link rel=\"alternate\" type=\"text/html\" href=\"{$x( $alt )}\"/>\n";
 	echo "  <link rel=\"self\" type=\"application/atom+xml\" href=\"{$x( $self )}\"/>\n";

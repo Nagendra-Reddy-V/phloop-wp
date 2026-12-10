@@ -13,6 +13,8 @@ if ( null !== $phloop_snapshot ) {
 	echo $phloop_snapshot; // phpcs:ignore -- stored markup from our own store
 } elseif ( is_404() ) {
 	get_template_part( 'parts/404' );
+} elseif ( function_exists( 'is_cart' ) && is_cart() ) {
+	get_template_part( 'parts/cart' ); // the live theme's cart page
 } else {
 	$phloop_woo = function_exists( 'is_cart' ) && ( is_cart() || is_checkout() || is_account_page() );
 	echo '<section class="section"><div class="container phwp-content">';
